@@ -1,0 +1,44 @@
+/*
+ * Krita Studio packaging overrides.
+ *
+ * Applied at the very end of Krita's packaging/android/apk/build.gradle by
+ * hooks/10-gradle-apply-studio.sh. Everything here is inert unless
+ * STUDIO_APPLICATION_ID is set, so a plain upstream build is unaffected.
+ *
+ * Environment (exported by scripts/build-apk.sh, passed through
+ * build-tools/ci-scripts/build-android-package.py to gradle unchanged):
+ *   STUDIO_APPLICATION_ID  e.g. krita.studio
+ *   STUDIO_VERSION_CODE    integer, must rise with every release
+ *   STUDIO_VERSION_NAME    e.g. 5.3.5.12 (matches the Git tag minus the "v")
+ *
+ * Why applicationId and not namespace: upstream already proves this route.
+ * Its "nightly" (org.krita.next) and "debug" (org.krita.debug) build types
+ * only change the application id; namespace and Java packages stay org.krita.
+ */
+def studioAppId = System.getenv('STUDIO_APPLICATION_ID')
+
+if (studioAppId) {
+    def studioVersionCode = System.getenv('STUDIO_VERSION_CODE')
+    def studioVersionName = System.getenv('STUDIO_VERSION_NAME')
+
+    android {
+        defaultConfig {
+            applicationId studioAppId
+            if (studioVersionCode) {
+                versionCode studioVersionCode.toInteger()
+            }
+            if (studioVersionName) {
+                versionName studioVersionName
+            }
+        }
+        sourceSets {
+            release {
+                manifest.srcFile 'flavors/studio/AndroidManifest.xml'
+            }
+        }
+    }
+
+    logger.lifecycle("Krita Studio: applicationId=${studioAppId} " +
+                     "versionCode=${android.defaultConfig.versionCode} " +
+                     "versionName=${android.defaultConfig.versionName}")
+}

@@ -1,0 +1,206 @@
+# Build Krita Studio (arm64-v8a), sign it, publish to GitHub Releases.
+# Obtainium on the tablet watches the Releases page.
+#
+# Mirrors upstream's build-tools/ci-scripts/android.yml (release job) and
+# Nanquim's GitHub port of it; all real work is in scripts/ so local and CI
+# builds are identical.
+#
+# Secrets (Settings > Secrets and variables > Actions > Secrets):
+#   STUDIO_KEYSTORE_B64       base64 of the keystore file
+#   STUDIO_KEYSTORE_PASSWORD  keystore password
+#   STUDIO_KEY_ALIAS          key alias inside the keystore
+# Variable (same page, Variables tab; not secret):
+#   STUDIO_CERT_SHA256        the key's certificate SHA-256; every signed APK
+#                             is checked against it
+# Without the secrets the workflow still builds and uploads an unsigned APK
+# as a run artifact, but publishes nothing.
+
+name: Android arm64
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a GitHub Release (Obtainium picks it up)
+        type: boolean
+        default: true
+      logcat:
+        description: Measurement build (qDebug/stdio to logcat). Never published.
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - KRITA_REF
+      - studio.env
+      - studio-src/**
+      - patches/**
+      - hooks/**
+      - scripts/**
+      - .github/workflows/android.yml
+
+concurrency:
+  group: android-build
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # create releases
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04          # same base as KDE's krita-android-sdk36-2204 image
+    timeout-minutes: 355           # GitHub's hard limit is 360
+    env:
+      STUDIO_SRC: /mnt/src/krita
+      KDECI_WORKDIR_PATH: /mnt/wd
+      KDECI_CACHE_PATH: /mnt/cache/artifacts/
+      KDECI_CC_CACHE: /mnt/cache/ccache/
+      CCACHE_DIR: /mnt/cache/ccache/
+      CCACHE_MAXSIZE: 5G
+      STUDIO_OUT: /mnt/out
+      STUDIO_LOGCAT: ${{ inputs.logcat && '1' || '0' }}
+      HAVE_KEY: ${{ secrets.STUDIO_KEYSTORE_B64 != '' }}
+      PUBLISH: ${{ (github.event_name == 'push' || inputs.publish) && !inputs.logcat }}
+
+    steps:
+      - name: Free disk space and prepare /mnt
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /usr/local/lib/node_modules
+          sudo mkdir -p /mnt/src /mnt/wd /mnt/cache /mnt/out
+          sudo chown -R "$USER:$USER" /mnt/src /mnt/wd /mnt/cache /mnt/out
+          df -h / /mnt
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Host packages
+        run: |
+          # Krita's prebuilt Qt host tools need GCC 13+ libstdc++ (Nanquim's finding on this runner).
+          sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libstdc++6 ccache ninja-build gettext patchelf python3-venv
+
+      - name: Android SDK and NDK
+        run: |
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          ANDROID_SDK_ROOT="$ANDROID_HOME" bash scripts/setup-toolchain.sh
+
+      - name: Version
+        id: ver
+        run: |
+          . scripts/lib.sh
+          studio_version $(( ${{ github.run_number }} + STUDIO_BUILD_OFFSET ))
+          {
+            echo "build=$STUDIO_BUILD"
+            echo "name=$STUDIO_VERSION_NAME"
+            echo "code=$STUDIO_VERSION_CODE"
+            echo "krita_tag=$KRITA_TAG"
+            echo "krita_commit=$KRITA_COMMIT"
+          } >> "$GITHUB_OUTPUT"
+          echo "Krita Studio $STUDIO_VERSION_NAME (versionCode $STUDIO_VERSION_CODE) from Krita $KRITA_TAG"
+
+      - name: Restore ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /mnt/cache/ccache
+          key: ccache-arm64-${{ steps.ver.outputs.krita_tag }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-arm64-${{ steps.ver.outputs.krita_tag }}-
+            ccache-arm64-
+
+      - name: Restore dependency downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /mnt/cache/artifacts
+          key: deps-arm64-${{ steps.ver.outputs.krita_commit }}
+          restore-keys: deps-arm64-
+
+      - name: Prepare tree (pin, patches, overlay, hooks)
+        run: bash scripts/prepare-tree.sh
+
+      - name: Build unsigned APK
+        id: build
+        # Leaves time for the cache-save steps: a first (cold) build may not
+        # finish, but its ccache is saved and the next run resumes from it.
+        timeout-minutes: 300
+        run: |
+          ccache -z || true
+          bash scripts/build-apk.sh ${{ steps.ver.outputs.build }}
+          ccache -s || true
+
+      - name: Save ccache
+        if: always() && steps.ver.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /mnt/cache/ccache
+          key: ccache-arm64-${{ steps.ver.outputs.krita_tag }}-${{ github.run_id }}
+
+      - name: Save dependency downloads
+        if: always() && steps.ver.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true      # key already exists after the first run
+        with:
+          path: /mnt/cache/artifacts
+          key: deps-arm64-${{ steps.ver.outputs.krita_commit }}
+
+      - name: Sign
+        if: env.HAVE_KEY == 'true'
+        env:
+          STUDIO_KEYSTORE_B64: ${{ secrets.STUDIO_KEYSTORE_B64 }}
+          STUDIO_KEYSTORE_PASSWORD: ${{ secrets.STUDIO_KEYSTORE_PASSWORD }}
+          STUDIO_KEY_ALIAS: ${{ secrets.STUDIO_KEY_ALIAS }}
+          STUDIO_CERT_SHA256: ${{ vars.STUDIO_CERT_SHA256 }}
+        run: |
+          umask 077
+          export STUDIO_KEYSTORE="$RUNNER_TEMP/studio.keystore"
+          printf '%s' "$STUDIO_KEYSTORE_B64" | base64 -d > "$STUDIO_KEYSTORE"
+          SUFFIX=""; [ "$STUDIO_LOGCAT" = 1 ] && SUFFIX="-logcat"
+          SIGNED="$STUDIO_OUT/KritaStudio-${{ steps.ver.outputs.name }}-arm64-v8a$SUFFIX.apk"
+          bash scripts/sign-apk.sh "$STUDIO_OUT"/*-unsigned.apk "$SIGNED"
+          rm -f "$STUDIO_KEYSTORE" "$STUDIO_OUT"/*-unsigned.apk
+          (cd "$STUDIO_OUT" && sha256sum -- *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: No signing key
+        if: env.HAVE_KEY != 'true'
+        run: echo "::warning::STUDIO_KEYSTORE_B64 is not set; uploading an UNSIGNED APK as a run artifact and publishing nothing."
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: krita-studio-${{ steps.ver.outputs.name }}${{ inputs.logcat && '-logcat' || '' }}
+          path: /mnt/out/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Release notes
+        if: env.HAVE_KEY == 'true' && env.PUBLISH == 'true'
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Krita Studio ${{ steps.ver.outputs.name }} for the Galaxy Tab S11 Ultra (arm64-v8a).
+
+          - Upstream: Krita ${{ steps.ver.outputs.krita_tag }} (\`${{ steps.ver.outputs.krita_commit }}\`)
+          - Package: \`$(. scripts/lib.sh; echo "$STUDIO_APPLICATION_ID")\`, versionCode ${{ steps.ver.outputs.code }}
+          - Built from ${{ github.sha }} by run ${{ github.run_id }}
+
+          SHA-256:
+          \`\`\`
+          $(cat /mnt/out/SHA256SUMS.txt)
+          \`\`\`
+          EOF
+
+      - name: Publish release
+        if: env.HAVE_KEY == 'true' && env.PUBLISH == 'true'
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          tag_name: v${{ steps.ver.outputs.name }}
+          name: Krita Studio ${{ steps.ver.outputs.name }}
+          target_commitish: ${{ github.sha }}
+          body_path: ${{ runner.temp }}/notes.md
+          files: |
+            /mnt/out/*.apk
+            /mnt/out/SHA256SUMS.txt
+          fail_on_unmatched_files: true
+          make_latest: true

@@ -1,0 +1,10 @@
+# Upstream Krita pin. Read by scripts/prepare-tree.sh.
+# KRITA_TAG is the release tag; KRITA_COMMIT is the commit it must resolve to.
+# The build fails if the tag does not peel to this commit, so a moved tag or a
+# typo can never slip in silently. To update: change both lines together.
+#
+# KRITA_COMMIT below was taken from Nanquim's pin of 5.3.5 and has NOT been
+# independently confirmed yet: the first CI run checks it against the tag.
+KRITA_REPO=https://invent.kde.org/graphics/krita.git
+KRITA_TAG=v5.3.5
+KRITA_COMMIT=1706bc8e0469b330017001fe9ddf89ddbfe15950

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Krita Studio manifest overlay, merged over Krita's main manifest for the
+  release build type (wired up by studio.gradle, only when
+  STUDIO_APPLICATION_ID is set).
+
+  - Renames the app so it is distinguishable from stock Krita in the launcher.
+  - Reuses Krita's "Next" launcher icon until we have our own.
+  - <profileable shell="true"> lets Perfetto/simpleperf profile this release
+    build over adb (needed for the M0 baseline). It does not make the app
+    debuggable and has no runtime cost.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          xmlns:tools="http://schemas.android.com/tools">
+    <application
+            tools:replace="android:label, android:icon, android:roundIcon"
+            android:label="Krita Studio"
+            android:icon="@mipmap/ic_launcher_next"
+            android:roundIcon="@mipmap/ic_launcher_next_round">
+        <profileable android:shell="true" />
+        <activity
+            android:name="org.krita.android.MainActivity"
+            tools:replace="android:label"
+            android:label="Krita Studio" />
+    </application>
+</manifest>

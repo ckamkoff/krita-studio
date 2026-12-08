@@ -1,0 +1,69 @@
+# Perfetto trace config for Krita Studio baseline runs.
+# Used by: python3 bench/baseline.py trace
+# Open the resulting .pftrace at https://ui.perfetto.dev (drag and drop).
+# Look at: the app's "Expected Timeline" / "Actual Timeline" tracks (jank and
+# frame durations), CPU frequency per core, and the "input" atrace slices.
+
+buffers {
+  size_kb: 131072
+  fill_policy: RING_BUFFER
+}
+buffers {
+  size_kb: 4096
+  fill_policy: RING_BUFFER
+}
+
+# Per-frame timing from SurfaceFlinger, works for any app (no HWUI needed,
+# so it covers Krita's Qt/OpenGL surface).
+data_sources {
+  config {
+    name: "android.surfaceflinger.frametimeline"
+  }
+}
+
+data_sources {
+  config {
+    name: "linux.ftrace"
+    ftrace_config {
+      ftrace_events: "sched/sched_switch"
+      ftrace_events: "sched/sched_wakeup"
+      ftrace_events: "sched/sched_waking"
+      ftrace_events: "power/cpu_frequency"
+      ftrace_events: "power/cpu_idle"
+      ftrace_events: "power/suspend_resume"
+      ftrace_events: "thermal/thermal_temperature"
+      atrace_categories: "gfx"
+      atrace_categories: "input"
+      atrace_categories: "view"
+      atrace_categories: "wm"
+      atrace_categories: "am"
+      atrace_categories: "power"
+      atrace_categories: "thermal"
+      atrace_apps: "*"
+    }
+  }
+}
+
+data_sources {
+  config {
+    name: "linux.process_stats"
+    target_buffer: 1
+    process_stats_config {
+      scan_all_processes_on_start: true
+      proc_stats_poll_ms: 1000
+    }
+  }
+}
+
+data_sources {
+  config {
+    name: "android.power"
+    target_buffer: 1
+    android_power_config {
+      battery_poll_ms: 1000
+      collect_power_rails: true
+    }
+  }
+}
+
+duration_ms: 20000
