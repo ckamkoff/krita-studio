@@ -10,7 +10,7 @@ plus the Krita commit pinned in `KRITA_REF`.
 ## How the build works (pin and overlay)
 
 ```
-KRITA_REF        Krita tag + the commit it must resolve to (build fails on mismatch)
+KRITA_REF        Krita tag, the commit it must resolve to, and the Qt5 version it must define
 studio.env       our package name, ABI, build-number offset
 patches/         hook patches, applied with git am (none yet)
 hooks/           tiny scripted edits (M0: one line that loads studio.gradle)

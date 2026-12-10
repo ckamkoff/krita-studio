@@ -49,9 +49,10 @@
 
 ## Not yet verified (will be by the first CI run or on the tablet)
 
-1. `KRITA_COMMIT` is Nanquim's value; this environment could not reach
-   invent.kde.org to confirm the `v5.3.5` tag. The first run checks it and,
-   if different, prints the right commit.
+1. Settled by the first CI runs (2026-12-10): there is no `v5.3.5` tag.
+   Krita 5.3.5 (Qt5) and 6.0.5 (Qt6) ship from one tag, `v6.0.5`, which is
+   commit `1706bc8e...` (Nanquim's pin). `KRITA_REF` now pins that tag and
+   also checks the source defines version 5.3.5.
 2. The 5.3.5 `build.gradle` was not read directly (master was); the hook's
    guard checks and the toolchain check cover the differences that matter.
 3. First cold build time on a 4-core runner. Nanquim's 355-minute limit

@@ -99,9 +99,10 @@ jobs:
             echo "name=$STUDIO_VERSION_NAME"
             echo "code=$STUDIO_VERSION_CODE"
             echo "krita_tag=$KRITA_TAG"
+            echo "krita_version=$KRITA_VERSION"
             echo "krita_commit=$KRITA_COMMIT"
           } >> "$GITHUB_OUTPUT"
-          echo "Krita Studio $STUDIO_VERSION_NAME (versionCode $STUDIO_VERSION_CODE) from Krita $KRITA_TAG"
+          echo "Krita Studio $STUDIO_VERSION_NAME (versionCode $STUDIO_VERSION_CODE) from Krita $KRITA_VERSION (tag $KRITA_TAG)"
 
       - name: Restore ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -181,7 +182,7 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<EOF
           Krita Studio ${{ steps.ver.outputs.name }} for the Galaxy Tab S11 Ultra (arm64-v8a).
 
-          - Upstream: Krita ${{ steps.ver.outputs.krita_tag }} (\`${{ steps.ver.outputs.krita_commit }}\`)
+          - Upstream: Krita ${{ steps.ver.outputs.krita_version }} (Qt5 build of tag ${{ steps.ver.outputs.krita_tag }}, \`${{ steps.ver.outputs.krita_commit }}\`)
           - Package: \`$(. scripts/lib.sh; echo "$STUDIO_APPLICATION_ID")\`, versionCode ${{ steps.ver.outputs.code }}
           - Built from ${{ github.sha }} by run ${{ github.run_id }}
 

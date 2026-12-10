@@ -34,6 +34,15 @@ fi
 git -C "$STUDIO_SRC" -c advice.detachedHead=false checkout -q "$KRITA_COMMIT"
 echo "== pin verified: $KRITA_TAG = $KRITA_COMMIT"
 
+# The source must define KRITA_VERSION for its Qt5 build (the Qt6 build
+# defines a 6.x string next to it).
+if ! grep -qF "set(KRITA_VERSION_STRING \"$KRITA_VERSION\")" "$STUDIO_SRC/CMakeLists.txt"; then
+  echo "::error::$KRITA_TAG does not define Krita $KRITA_VERSION. Versions in its CMakeLists.txt:" >&2
+  grep -F 'set(KRITA_VERSION_STRING' "$STUDIO_SRC/CMakeLists.txt" >&2
+  exit 1
+fi
+echo "== $KRITA_TAG defines Krita $KRITA_VERSION (Qt5 build)"
+
 # Upstream toolchain contract: our SDK/NDK must match what Krita asks for.
 GRADLE="$STUDIO_SRC/packaging/android/apk/build.gradle"
 grep -q "ndkVersion \"$STUDIO_NDK_VERSION\"" "$GRADLE" \

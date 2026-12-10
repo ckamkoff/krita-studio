@@ -1,10 +1,14 @@
 # Upstream Krita pin. Read by scripts/prepare-tree.sh.
-# KRITA_TAG is the release tag; KRITA_COMMIT is the commit it must resolve to.
-# The build fails if the tag does not peel to this commit, so a moved tag or a
-# typo can never slip in silently. To update: change both lines together.
 #
-# KRITA_COMMIT below was taken from Nanquim's pin of 5.3.5 and has NOT been
-# independently confirmed yet: the first CI run checks it against the tag.
+# Krita 5.3.x (Qt5) and 6.0.x (Qt6) are built from the same source and share
+# one git tag per release, named after the 6.0 version. Built against Qt5
+# (as Android always is), tag v6.0.5 produces Krita 5.3.5.
+#
+# KRITA_TAG     the upstream tag
+# KRITA_COMMIT  the commit the tag must resolve to (the build fails otherwise)
+# KRITA_VERSION the Qt5 version this source must report (checked in CMakeLists.txt)
+# To update: change all three lines together.
 KRITA_REPO=https://invent.kde.org/graphics/krita.git
-KRITA_TAG=v5.3.5
+KRITA_TAG=v6.0.5
 KRITA_COMMIT=1706bc8e0469b330017001fe9ddf89ddbfe15950
+KRITA_VERSION=5.3.5
