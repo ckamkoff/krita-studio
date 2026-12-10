@@ -16,7 +16,15 @@ git config --global --get-all safe.directory | grep -qxF "$STUDIO_SRC" \
   || git config --global --add safe.directory "$STUDIO_SRC"
 git -C "$STUDIO_SRC" remote add origin "$KRITA_REPO"
 # Fetch the tag itself and check it peels to the pin.
-git -C "$STUDIO_SRC" fetch -q --depth=1 origin "refs/tags/$KRITA_TAG:refs/tags/$KRITA_TAG"
+if ! git -C "$STUDIO_SRC" fetch -q --depth=1 origin "refs/tags/$KRITA_TAG:refs/tags/$KRITA_TAG"; then
+  echo "::error::tag $KRITA_TAG not found in $KRITA_REPO. Tags that look like ${KRITA_TAG#v}:" >&2
+  git ls-remote --tags "$KRITA_REPO" | grep -F "${KRITA_TAG#v}" >&2 || echo "(none)" >&2
+  echo "Branches named like ${KRITA_TAG#v} or 5.3:" >&2
+  git ls-remote --heads "$KRITA_REPO" | grep -E "${KRITA_TAG#v}|5\.3" >&2 || echo "(none)" >&2
+  echo "Refs pointing at KRITA_COMMIT $KRITA_COMMIT:" >&2
+  git ls-remote "$KRITA_REPO" | grep "^$KRITA_COMMIT" >&2 || echo "(none)" >&2
+  exit 1
+fi
 TAG_COMMIT="$(git -C "$STUDIO_SRC" rev-parse "refs/tags/$KRITA_TAG^{commit}")"
 if [ "$TAG_COMMIT" != "$KRITA_COMMIT" ]; then
   echo "::error::KRITA_REF mismatch: tag $KRITA_TAG is $TAG_COMMIT but KRITA_COMMIT is $KRITA_COMMIT." >&2
