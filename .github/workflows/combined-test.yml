@@ -15,7 +15,7 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "51793684383"   # the "Android arm64" run whose APK to test
+  RUN_ID: "51818391794"   # the "Android arm64" run whose APK to test
   ANDROID_SERIAL: localhost:5555
 
 jobs:
@@ -80,8 +80,27 @@ jobs:
           stroke() { adb shell input stylus swipe 600 "$1" 1200 "$(($1 + 60))" 700; }
           stroke 900; sleep 3; shot 05-first-stroke
           stroke 1050; stroke 1200; sleep 3; shot 06-more-strokes
-          adb shell input tap 1672 80       # layers
-          sleep 3; shot 07-layers
+          adb shell screencap -p /sdcard/Pictures/my-paper.png   # something to import later
+          adb shell input tap 1672 80       # Studio panel: paper and QuickShape
+          sleep 6; shot 07-studio-panel
+          adb shell input swipe 1700 520 1150 520 800    # the other papers
+          sleep 2; adb shell input swipe 1700 520 1150 520 800
+          sleep 3; shot 07b-studio-panel-more-papers
+          adb shell input swipe 1150 520 1700 520 300
+          adb shell input swipe 1150 520 1700 520 300
+          sleep 3; adb shell input tap 1339 758          # "Cartridge sketch"
+          sleep 4; shot 07c-studio-panel-paper
+          adb shell input swipe 1366 1212 1700 1212 800  # "Grain size"
+          sleep 3; shot 07d-studio-panel-grain-size
+          adb shell input tap 1226 972                   # "Import"
+          sleep 8; shot 07e-import
+          adb shell dumpsys activity activities | grep -m3 -i resumed
+          adb shell input keyevent 4
+          sleep 4; shot 07f-studio-panel-after-import
+          adb shell input swipe 1400 1500 1400 700 1500  # the rest of the panel
+          sleep 3; shot 07g-studio-panel-end
+          adb shell input tap 1672 80
+          sleep 2; stroke 1350; sleep 3; shot 07h-stroke-on-paper
           adb shell input tap 1768 80       # color
           sleep 3; shot 08-color
           adb shell input tap 1500 300      # a red in the color square
@@ -103,7 +122,7 @@ jobs:
           sleep 4; shot 13-second-start
           adb shell input keycombination 113 42
           sleep 8; shot 14-new-image
-          adb shell input keyevent 66       # Enter: "Create"
+          adb shell input tap 1382 1982     # "Create"
           sleep 15; shot 15-second-canvas
           adb shell input stylus swipe 600 900 1200 1000 700
           adb shell input stylus swipe 600 1100 1200 1200 700
@@ -121,7 +140,12 @@ jobs:
           adb shell 'ls -R "/sdcard/Krita Studio"' || true
           # small copies of the pictures, readable from the log
           for f in out/*.png; do
-            echo "PICTURE $f"; convert "$f" -resize 900x900 -quality 60 jpg:- | base64 -w 0; echo
+            case "$f" in
+              *studio-panel*) size=(-crop 800x1800+1048+0 +repage) ;;
+              *on-paper*) size=(-crop 1000x1000+400+700 +repage) ;;
+              *) size=(-resize 900x900) ;;
+            esac
+            echo "PICTURE $f"; convert "$f" "${size[@]}" -quality 60 jpg:- | base64 -w 0; echo
           done
           adb shell pidof krita.studio
 
