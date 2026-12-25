@@ -1,0 +1,9 @@
+{
+    "Id": "Krita Studio Tools",
+    "Type": "Service",
+    "X-KDE-Library": "kritastudiotools",
+    "X-KDE-ServiceTypes": [
+        "Krita/ViewPlugin"
+    ],
+    "X-Krita-Version": "28"
+}

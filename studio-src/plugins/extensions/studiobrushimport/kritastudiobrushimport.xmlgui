@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kpartgui name="StudioBrushImport" version="1">
+<MenuBar>
+  <Menu name="Tools"><text>Tools</text>
+    <Action name="studio_import_procreate"/>
+  </Menu>
+</MenuBar>
+</kpartgui>

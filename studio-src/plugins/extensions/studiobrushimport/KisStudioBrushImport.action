@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ActionCollection version="2" name="Krita">
+  <Actions category="Krita Studio">
+    <text>Krita Studio</text>
+
+    <Action name="studio_import_procreate">
+      <icon></icon>
+      <text>Import &amp;Procreate Brushes...</text>
+      <whatsThis></whatsThis>
+      <toolTip>Turn .brush and .brushset files into Krita brushes</toolTip>
+      <iconText></iconText>
+      <activationFlags>0</activationFlags>
+      <activationConditions>0</activationConditions>
+      <shortcut></shortcut>
+      <isCheckable>false</isCheckable>
+      <statusTip></statusTip>
+    </Action>
+  </Actions>
+</ActionCollection>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kpartgui name="StudioTools" version="1">
+<MenuBar>
+  <Menu name="Tools"><text>Tools</text>
+    <Separator/>
+    <Action name="studio_quick_shape"/>
+    <Action name="studio_straight_ruler"/>
+    <Action name="studio_paper_enabled"/>
+  </Menu>
+</MenuBar>
+</kpartgui>

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ActionCollection version="2" name="Krita">
+  <Actions category="Krita Studio">
+    <text>Krita Studio</text>
+
+    <Action name="studio_quick_shape">
+      <icon></icon>
+      <text>&amp;QuickShape: Hold to Snap</text>
+      <whatsThis></whatsThis>
+      <toolTip>Hold the pen still at the end of a stroke to turn it into a clean line, arc, ellipse or polygon</toolTip>
+      <iconText></iconText>
+      <activationFlags>0</activationFlags>
+      <activationConditions>0</activationConditions>
+      <shortcut></shortcut>
+      <isCheckable>true</isCheckable>
+      <statusTip></statusTip>
+    </Action>
+
+    <Action name="studio_straight_ruler">
+      <icon></icon>
+      <text>&amp;Straight Lines Only</text>
+      <whatsThis></whatsThis>
+      <toolTip>Every brush stroke becomes a straight line until this is switched off</toolTip>
+      <iconText></iconText>
+      <activationFlags>0</activationFlags>
+      <activationConditions>0</activationConditions>
+      <shortcut></shortcut>
+      <isCheckable>true</isCheckable>
+      <statusTip></statusTip>
+    </Action>
+
+    <Action name="studio_paper_enabled">
+      <icon></icon>
+      <text>&amp;Draw on Paper</text>
+      <whatsThis></whatsThis>
+      <toolTip>Switch the paper of this document on or off</toolTip>
+      <iconText></iconText>
+      <activationFlags>1</activationFlags>
+      <activationConditions>0</activationConditions>
+      <shortcut></shortcut>
+      <isCheckable>true</isCheckable>
+      <statusTip></statusTip>
+    </Action>
+  </Actions>
+</ActionCollection>

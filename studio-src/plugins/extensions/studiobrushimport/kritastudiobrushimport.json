@@ -1,0 +1,9 @@
+{
+    "Id": "Krita Studio Brush Import",
+    "Type": "Service",
+    "X-KDE-Library": "kritastudiobrushimport",
+    "X-KDE-ServiceTypes": [
+        "Krita/ViewPlugin"
+    ],
+    "X-Krita-Version": "28"
+}

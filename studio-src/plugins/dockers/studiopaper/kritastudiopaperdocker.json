@@ -1,0 +1,9 @@
+{
+    "Id": "Krita Studio Paper Docker",
+    "Type": "Service",
+    "X-KDE-Library": "kritastudiopaperdocker",
+    "X-KDE-ServiceTypes": [
+        "Krita/Dock"
+    ],
+    "X-Krita-Version": "28"
+}
