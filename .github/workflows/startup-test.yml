@@ -105,9 +105,9 @@ jobs:
           adb shell input tap 776 20        # Settings menu
           sleep 3; shot 7-settings-menu
           adb shell input tap 865 69        # Configure Krita
-          sleep 8; shot 8-configure
-          adb shell input keyevent 123      # End: last page
-          sleep 3; shot 9-last-page
+          sleep 8
+          adb shell input tap 224 2010      # Krita Studio page
+          sleep 3; shot 9-studio-page
 
       - name: Result
         if: always()
