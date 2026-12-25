@@ -22,6 +22,9 @@ jobs:
       matrix:
         include:
           - {name: combined, run_id: "51779829814", create: "1382 1982", python: all}
+          - {name: fixed-1, run_id: "51779829814", create: "1382 1982", python: all}
+          - {name: fixed-2, run_id: "51779829814", create: "1382 1982", python: all}
+          - {name: fixed-3, run_id: "51779829814", create: "1382 1982", python: all}
     env:
       RUN_ID: ${{ matrix.run_id }}
       ANDROID_SERIAL: localhost:5555
@@ -95,12 +98,13 @@ jobs:
           if '[python]' not in s: s += '\n[python]\n'
           for m in off: s = re.sub(rf'(?m)^enable_{m}=.*\n', '', s)
           s = s.replace('[python]\n', '[python]\n' + ''.join(f'enable_{m}=false\n' for m in off))
-          s = s.replace('[python]\n', '[python]\nenable_studio_diag=true\n')
+          s = s.replace('[python]\n', '[python]\nenable_studio_diag=false\n')
           open('kritarc', 'w').write(s)
           print(s[s.index('[python]'):][:1500])
           PY
           F=/data/data/krita.studio/files; own="$(adb shell stat -c %u $F | tr -d '\r')"
           adb push diag/studio_diag diag/studio_diag.desktop $F/share/krita/pykrita/ >/dev/null
+          case "${{ matrix.name }}" in fixed*) adb push diag/imagine_board_modulo.py $F/share/krita/pykrita/imagine_board/ >/dev/null; adb shell "chown $own:$own $F/share/krita/pykrita/imagine_board/*.py; rm -rf $F/share/krita/pykrita/imagine_board/__pycache__";; esac
           adb shell "chown -R $own:$own $F/share/krita/pykrita/studio_diag*"
           adb logcat -G 16M
           (adb logcat -v raw -s python.stdout python.stderr > diag.txt &) 
@@ -115,7 +119,7 @@ jobs:
           sleep 20
           case "${{ matrix.name }}" in *canvas-only) adb shell input keyevent 61; sleep 5;; esac   # Tab
           adb shell input stylus tap 700 800; sleep 1
-          for round in 1 2; do
+          for round in 1 2 3 4; do
             # one shell for a whole round: strokes follow each other quickly
             adb shell 'for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17; do input stylus swipe 450 $((900 + i * 50)) 1100 $((930 + i * 50)) 500; done'
             sleep 2; shot $round-painted
