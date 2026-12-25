@@ -1,0 +1,135 @@
+# Where does Krita's start-up time go? Starts finished APKs on Android in a
+# container, times repeated starts and records a CPU profile of one.
+# Only comparisons between two APKs or settings on the same runner mean
+# anything; the seconds are not the tablet's.
+#
+# Runs when this file changes, or by hand once this file is on main.
+name: Startup profile
+
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/startup-profile.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  profile:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # run_id: the "Android arm64" run whose APK to test
+        include:
+          - {name: tuned, run_id: "51778664803"}
+          - {name: stock, run_id: "48457902100"}
+    env:
+      RUN_ID: ${{ matrix.run_id }}
+      ANDROID_SERIAL: localhost:5555
+    steps:
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q adb apksigner zipalign aapt default-jre-headless imagemagick
+          grep -m1 Features /proc/cpuinfo
+          sudo modprobe binder_linux
+          grep binder /proc/filesystems /proc/misc || true
+
+      - name: Get and sign the APK with a throwaway key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -D dl
+          apk="$(find dl -name '*.apk' | head -1)"
+          keytool -genkeypair -keystore t.ks -storepass android -alias t -keyalg RSA -dname CN=test -validity 30
+          zipalign -p 4 "$apk" a.apk
+          apksigner sign --ks t.ks --ks-pass pass:android a.apk
+          aapt dump badging a.apk | grep -E "^package|uses-permission|native-code|launchable"
+          [ "${{ matrix.name }}" = stock ] || aapt dump badging a.apk | grep -q MANAGE_EXTERNAL_STORAGE
+          unzip -l a.apk | grep -E "kritastudiotuning|kritaglobal"
+
+      - name: Start Android
+        run: |
+          docker run -d --name android --privileged -p 5555:5555 redroid/redroid:14.0.0_64only-latest \
+            androidboot.redroid_width=1848 androidboot.redroid_height=2960 androidboot.redroid_dpi=320 androidboot.redroid_gpu_mode=guest androidboot.use_memfd=1
+          for i in $(seq 60); do
+            adb connect localhost:5555 >/dev/null || true
+            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            sleep 3
+          done
+          if ! adb shell getprop sys.boot_completed | grep 1; then
+            docker ps -a; docker logs android 2>&1 | tail -20
+            docker exec android logcat -d | grep -E " [EF] " | head -60
+            sudo dmesg | tail -30
+            exit 1
+          fi
+
+      - name: Get the profiler
+        run: |
+          curl -fsSLo ndk.zip https://dl.google.com/android/repository/android-ndk-r27d-linux.zip
+          unzip -q ndk.zip 'android-ndk-r27d/simpleperf/*'
+
+      - name: Time and profile the start
+        run: |
+          adb install -g a.apk
+          adb shell appops set krita.studio MANAGE_EXTERNAL_STORAGE allow || true
+          adb shell settings put secure immersive_mode_confirmations confirmed
+          adb root; sleep 3; adb connect "$ANDROID_SERIAL"
+          activity="$(aapt dump badging a.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p")"
+          mkdir -p out
+
+          # CPU time (1/100 s) of Krita's main thread and of the whole app,
+          # five times a second
+          cat > watch.sh <<'EOF'
+          am start -n "$1" >/dev/null
+          t0=$(cut -d' ' -f1 /proc/uptime)
+          pid=; while [ -z "$pid" ]; do pid=$(pidof krita.studio); done
+          i=0
+          while [ $i -lt $(($2 * 5)) ]; do
+            main=$(cat /proc/$pid/task/*/stat 2>/dev/null | grep '(qtMainLoopThrea)' | awk '{print $14+$15}')
+            all=$(awk '{print $14+$15}' /proc/$pid/stat)
+            echo "$t0 $(cut -d' ' -f1 /proc/uptime) ${main:-0} $all"
+            sleep 0.2; i=$((i+1))
+          done
+          EOF
+          adb push watch.sh /data/local/tmp/
+          cat > summary.py <<'EOF'
+          import sys
+          rows = [list(map(float, l.split())) for l in open(sys.argv[2]) if len(l.split()) == 4]
+          # start is over when the main thread has used under 10% of a core for 2 s
+          end = None
+          for i, r in enumerate(rows):
+              later = [q for q in rows[i:] if q[1] - r[1] <= 2.0]
+              if r[2] > 50 and later[-1][1] - r[1] > 1.5 and later[-1][2] - r[2] < 20:
+                  end = r; break
+          print("START", sys.argv[1], "idle after %.1f s, main thread %.2f s CPU, app %.2f s CPU" % (end[1] - end[0], end[2] / 100, end[3] / 100) if end else "never idle")
+          EOF
+          run() {
+            adb shell am force-stop krita.studio; sleep 3
+            [ "$2" = cold ] && { sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; }
+            adb shell sh /data/local/tmp/watch.sh "krita.studio/$activity" "$3" > "out/$1.txt"
+            python3 summary.py "$1" "out/$1.txt"
+          }
+          run first warm 75
+          for i in 1 2 3; do run "warm$i" warm 25; done
+          for i in 1 2; do run "cold$i" cold 35; done
+
+          adb push android-ndk-r27d/simpleperf/bin/android/arm64/simpleperf /data/local/tmp/
+          adb shell chmod 755 /data/local/tmp/simpleperf
+          adb shell am force-stop krita.studio; sleep 2
+          adb shell "am start -n krita.studio/$activity; while ! pidof krita.studio; do :; done; cd /data/local/tmp; ./simpleperf record -e cpu-clock -f 1000 --call-graph fp -p \$(pidof krita.studio) --duration 15 -o p.data" | tail -5
+          rep="cd /data/local/tmp; ./simpleperf report -i p.data --comms qtMainLoopThrea"
+          echo "== by library";  adb shell "$rep --sort dso" | cut -c1-150 | head -40
+          echo "== self";  adb shell "$rep --sort dso,symbol" | sed 's#/data/app/[^ ]*/##' | cut -c1-200 | head -70
+          echo "== with callees"; adb shell "$rep --children --sort symbol" | cut -c1-230 | head -260
+          echo "== threads"; adb shell "cd /data/local/tmp; ./simpleperf report -i p.data --sort comm" | head -30
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: startup-profile-${{ matrix.name }}
+          path: out
+          retention-days: 7
