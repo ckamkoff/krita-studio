@@ -42,7 +42,7 @@ jobs:
           apksigner sign --ks t.ks --ks-pass pass:android a.apk
           aapt dump badging a.apk | grep -E "^package|uses-permission|native-code|launchable"
           aapt dump badging a.apk | grep -q MANAGE_EXTERNAL_STORAGE
-          unzip -l a.apk | grep -iE "kritastudio|libkritaglobal|studio_papers.*(json|\.png)|python" | head -40
+          unzip -l a.apk | grep -iE "kritastudio|paper|pykrita|libpython" | head -60
 
       - name: Start Android
         run: |
@@ -75,7 +75,7 @@ jobs:
           sleep 5; shot 02-welcome
           adb shell input keycombination 113 42   # Ctrl+N
           sleep 10; shot 03-new-image
-          adb shell input tap 1404 1859     # "Create"
+          adb shell input tap 1382 1982     # "Create"
           sleep 20; shot 04-canvas
           for y in 900 1050 1200 1350 1500 1650; do
             adb shell input stylus swipe 600 $y 1200 $((y + 60)) 700
@@ -86,6 +86,12 @@ jobs:
           adb shell settings put system accelerometer_rotation 0
           adb shell settings put system user_rotation 1
           sleep 10; shot 07-landscape
+          adb shell input stylus swipe 1200 700 1900 1000 700
+          sleep 3; shot 08-landscape-painted
+          adb shell settings put system user_rotation 0
+          sleep 8; shot 09-portrait
+          adb shell input keycombination 113 59 39   # Ctrl+Shift+K: other interface
+          sleep 6; shot 10-switched
 
       - name: Result
         if: always()
