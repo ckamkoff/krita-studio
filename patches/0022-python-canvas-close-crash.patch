@@ -1,0 +1,101 @@
+From f9f01515c7f39ed5a7baabe55398ecd3b8fc727a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 12:03:03 +0000
+Subject: [PATCH] Python API: do not run the event loop while a view is
+ closing
+
+Document.activeNode() delivers all waiting events first. A Python docker that
+calls it from canvasChanged(None), as Pigment.O does, ran them from inside the
+view's destructor and Krita crashed. Found by the plugin tests on Android.
+---
+ libs/libkis/DockWidget.cpp | 16 ++++++++++++++++
+ libs/libkis/DockWidget.h   |  6 ++++++
+ libs/libkis/Document.cpp   |  7 ++++++-
+ 3 files changed, 28 insertions(+), 1 deletion(-)
+
+diff --git a/libs/libkis/DockWidget.cpp b/libs/libkis/DockWidget.cpp
+index a19d0b9..522bc6b 100644
+--- a/libs/libkis/DockWidget.cpp
++++ b/libs/libkis/DockWidget.cpp
+@@ -10,6 +10,20 @@
+ 
+ #include "Canvas.h"
+ 
++namespace {
++int s_canvasChangeDepth = 0;
++
++struct CanvasChangeGuard {
++    CanvasChangeGuard() { ++s_canvasChangeDepth; }
++    ~CanvasChangeGuard() { --s_canvasChangeDepth; }
++};
++}
++
++bool DockWidget::isChangingCanvas()
++{
++    return s_canvasChangeDepth > 0;
++}
++
+ struct DockWidget::Private {
+     Private() {}
+ 
+@@ -34,6 +48,7 @@ Canvas* DockWidget::canvas() const
+ 
+ void DockWidget::setCanvas(KoCanvasBase* canvas)
+ {
++    CanvasChangeGuard guard;
+     delete d->canvas;
+     d->canvas = new Canvas(canvas);
+     canvasChanged(d->canvas);
+@@ -41,6 +56,7 @@ void DockWidget::setCanvas(KoCanvasBase* canvas)
+ 
+ void DockWidget::unsetCanvas()
+ {
++    CanvasChangeGuard guard;
+     canvasChanged(0);
+     delete d->canvas;
+     d->canvas = 0;
+diff --git a/libs/libkis/DockWidget.h b/libs/libkis/DockWidget.h
+index 31bf61d..6c62c4f 100644
+--- a/libs/libkis/DockWidget.h
++++ b/libs/libkis/DockWidget.h
+@@ -48,6 +48,12 @@ public:
+     explicit DockWidget();
+     ~DockWidget() override;
+ 
++    /**
++     * True while a docker is being told about a new or closing canvas. The view
++     * may be half destroyed at that moment, so nothing may run the event loop.
++     */
++    static bool isChangingCanvas();
++
+ protected Q_SLOTS: // Krita API
+ 
+     void setCanvas(KoCanvasBase* canvas) override;
+diff --git a/libs/libkis/Document.cpp b/libs/libkis/Document.cpp
+index e1cfd9a..b37c74e 100644
+--- a/libs/libkis/Document.cpp
++++ b/libs/libkis/Document.cpp
+@@ -4,6 +4,7 @@
+  *  SPDX-License-Identifier: LGPL-2.0-or-later
+  */
+ #include "Document.h"
++#include "DockWidget.h"
+ #include <QPointer>
+ #include <QUrl>
+ #include <QDomDocument>
+@@ -118,7 +119,11 @@ void Document::setBatchmode(bool value)
+ Node *Document::activeNode() const
+ {
+     // see a related comment in Document::setActiveNode
+-    KisSynchronizedConnectionBase::forceDeliverAllSynchronizedEvents();
++    // Not while a view is being closed: running the event loop from there can
++    // delete the same view a second time.
++    if (!DockWidget::isChangingCanvas()) {
++        KisSynchronizedConnectionBase::forceDeliverAllSynchronizedEvents();
++    }
+ 
+     QList<KisNodeSP> activeNodes;
+     Q_FOREACH(QPointer<KisView> view, KisPart::instance()->views()) {
+-- 
+2.43.0
+

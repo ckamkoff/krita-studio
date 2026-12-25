@@ -2,8 +2,9 @@
 # Start Android in a container (redroid) on an arm64 Linux machine and wait
 # until it is ready. The app's own arm64 code runs natively, no translation.
 # Source me: . tests/python/container.sh; start_container
+# Android 14, because redroid's Android 16 image needs a graphics chip.
 # REDROID_IMAGE may list several images; the first one that boots is used.
-REDROID_IMAGE="${REDROID_IMAGE:-redroid/redroid:16.0.0_64only-latest redroid/redroid:14.0.0_64only-latest}"
+REDROID_IMAGE="${REDROID_IMAGE:-redroid/redroid:14.0.0_64only-latest}"
 export ANDROID_SERIAL=localhost:5555
 
 _reconnect() { adb connect "$ANDROID_SERIAL" >/dev/null 2>&1 || true; }

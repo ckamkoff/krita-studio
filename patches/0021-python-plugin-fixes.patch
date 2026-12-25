@@ -1,4 +1,4 @@
-From 472019fce96dd261eb89335e93b00aa31d040a23 Mon Sep 17 00:00:00 2001
+From 6ad5dd0539162bcb68263800f375c232047caba3 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 06:29:49 +0000
 Subject: [PATCH] Python plugins: real file paths on Android, three fixes
@@ -7,24 +7,26 @@ Export Layers cropped to 99x99 pixels unless the size was typed in, Scripter
 failed on Run when nothing had been typed yet, and Last Documents failed when
 a recent .kra file was gone.
 ---
- plugins/extensions/pykrita/plugin/krita/__init__.py  |  7 +++++++
+ plugins/extensions/pykrita/plugin/krita/__init__.py  |  9 +++++++++
  plugins/python/exportlayers/uiexportlayers.py        |  6 ++++--
  .../lastdocumentsdocker/lastdocumentslistmodel.py    | 12 ++++++++----
  .../scripter/ui_scripter/editor/pythoneditor.py      |  1 +
- 4 files changed, 20 insertions(+), 6 deletions(-)
+ 4 files changed, 22 insertions(+), 6 deletions(-)
 
 diff --git a/plugins/extensions/pykrita/plugin/krita/__init__.py b/plugins/extensions/pykrita/plugin/krita/__init__.py
-index 99f0719..4acbe1d 100644
+index 99f0719..de8d91a 100644
 --- a/plugins/extensions/pykrita/plugin/krita/__init__.py
 +++ b/plugins/extensions/pykrita/plugin/krita/__init__.py
-@@ -61,6 +61,13 @@ builtins.Application = Krita.instance()
+@@ -61,6 +61,15 @@ builtins.Application = Krita.instance()
  builtins.Krita = Krita.instance()
  
  
-+# Krita Studio: real paths instead of content:// addresses from file pickers
++# Krita Studio: real paths instead of content:// addresses from file pickers,
++# and an OK button on message boxes that would have none on Android
 +if sys.platform == "android":
-+    from PyQt5.QtWidgets import QFileDialog as _QFileDialog
-+    from . import studio_android_files
++    from PyQt5.QtWidgets import QFileDialog as _QFileDialog, QMessageBox as _QMessageBox
++    from . import studio_android_dialogs, studio_android_files
++    studio_android_dialogs.install(_QMessageBox)
 +    studio_android_files.install(krita.FileDialog, _QFileDialog)
 +
 +
