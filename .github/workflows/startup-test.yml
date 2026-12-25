@@ -15,7 +15,8 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "51737973980"   # the "Android arm64" run whose APK to test
+  RUN_ID: "51743005846"   # the "Android arm64" run whose APK to test
+  ANDROID_SERIAL: localhost:5555
 
 jobs:
   start:
@@ -25,7 +26,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q adb apksigner zipalign aapt default-jre-headless
+          sudo apt-get install -y -q adb apksigner zipalign aapt default-jre-headless imagemagick
           grep -m1 Features /proc/cpuinfo
           sudo modprobe binder_linux
           grep binder /proc/filesystems /proc/misc || true
@@ -83,6 +84,10 @@ jobs:
           grep -iE "krita\.studio|StudioBridge|StudioTuning|performance hints" out/logcat.txt | grep -v "ActivityTaskManager" | tail -60 || true
           echo "== folder and settings"
           adb shell 'ls -R "/sdcard/Krita Studio"' || true
+          # small copies of the first and last picture, readable from the log
+          for f in $(ls -v out/screen-*.png | sed -n '2p;$p'); do
+            echo "PICTURE $f"; convert "$f" -resize 900x900 -quality 60 jpg:- | base64 -w 0; echo
+          done
           adb shell pidof krita.studio
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
