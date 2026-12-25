@@ -279,7 +279,7 @@ QImage KisStudioPaperLibrary::sample(const Entry &entry, int size)
     paper.shadow = 1.0;
     paper.highlight = 1.0;
     QImage result(size, size, QImage::Format_RGB32);
-    result.fill(QColor(206, 201, 190));
+    result.fill(paper.color().isValid() ? paper.color() : QColor(206, 201, 190));
     const QImage tile = paper.visibleTile();
     if (!tile.isNull()) QPainter(&result).fillRect(result.rect(), QBrush(tile));
     return result;

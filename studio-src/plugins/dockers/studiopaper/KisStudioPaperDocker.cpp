@@ -87,6 +87,12 @@ KisStudioPaperDocker::KisStudioPaperDocker()
     m_remove = addButton(i18n("Delete"), i18n("Delete an imported paper from the library"));
     layout->addLayout(buttons);
 
+    m_colorBackground = new QToolButton;
+    m_colorBackground->setText(i18n("Color the background like this paper"));
+    m_colorBackground->setMinimumHeight(touchHeight);
+    m_colorBackground->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    layout->addWidget(m_colorBackground);
+
     m_settings = new QWidget;
     QFormLayout *form = new QFormLayout(m_settings);
     form->setContentsMargins(0, 0, 0, 0);
@@ -148,6 +154,7 @@ KisStudioPaperDocker::KisStudioPaperDocker()
     connect(importButton, &QToolButton::clicked, this, &KisStudioPaperDocker::slotImport);
     connect(m_rotate, &QToolButton::clicked, this, &KisStudioPaperDocker::slotRotate);
     connect(m_remove, &QToolButton::clicked, this, &KisStudioPaperDocker::slotRemove);
+    connect(m_colorBackground, &QToolButton::clicked, this, [this]() { KisStudioPaper::colorBackground(image()); });
 
     for (KisSliderSpinBox *slider : {m_tooth, m_shadow, m_highlight}) {
         connect(slider, SIGNAL(valueChanged(int)), &m_applyCompressor, SLOT(start()));
@@ -304,6 +311,7 @@ void KisStudioPaperDocker::updateControls()
     m_library->setEnabled(image());
     m_settings->setEnabled(paper.isActive());
     m_rotate->setEnabled(paper.isActive());
+    m_colorBackground->setEnabled(paper.isActive() && paper.color().isValid());
     m_includeInExport->setEnabled(paper.isVisible());
 
     int current = 0;

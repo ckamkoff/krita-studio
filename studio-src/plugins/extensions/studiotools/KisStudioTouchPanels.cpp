@@ -148,6 +148,18 @@ void KisStudioPaperPanel::rotate()
     edit(&KisStudioPaper::rotation, (m_paper.rotation + 90) % 360);
 }
 
+QString KisStudioPaperPanel::paperColor() const
+{
+    const QColor color = m_paper.isValid() ? m_paper.color() : QColor();
+    return color.isValid() ? color.name() : QString();
+}
+
+void KisStudioPaperPanel::colorBackground()
+{
+    slotApply();
+    KisStudioPaper::colorBackground(m_image.toStrongRef());
+}
+
 // Dialogs run their own event loop, which mustn't happen inside a QML handler
 
 void KisStudioPaperPanel::importPaper()

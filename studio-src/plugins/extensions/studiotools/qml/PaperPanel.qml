@@ -84,6 +84,13 @@ Column {
         TextButton { id: remove; width: parent.part; height: 44; text: "Delete"; visible: feature.currentImported; onClicked: feature.removeCurrent() }
     }
 
+    TextButton {
+        visible: feature.active && feature.paperColor !== ""
+        width: parent.width; height: 44
+        text: "Color the background like this paper"
+        onClicked: feature.colorBackground()
+    }
+
     ToggleRow {
         visible: feature.hasPaper
         width: parent.width

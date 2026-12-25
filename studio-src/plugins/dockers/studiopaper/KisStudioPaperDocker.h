@@ -68,6 +68,7 @@ private:
     QListWidget *m_library;
     QToolButton *m_rotate;
     QToolButton *m_remove;
+    QToolButton *m_colorBackground {nullptr};
     QWidget *m_settings;
     KisDoubleSliderSpinBox *m_scale;
     KisSliderSpinBox *m_tooth;

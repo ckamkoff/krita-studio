@@ -1,0 +1,79 @@
+From bc005baa1646b79f5f7753eb52bd7bb5376178c6 Mon Sep 17 00:00:00 2001
+From: Krita Studio <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 21:53:42 +0000
+Subject: [PATCH] Blending modes for watercolor, ink wash and print edges
+
+Watercolor Edge, Ink Wash Edge and Printed Edge. The code is in
+studio-src/libs/pigment/compositeops/KoStudioWetEdgeOps.h; this registers it.
+Used by the brushes of drawing-tools/make_styles.py.
+---
+ libs/pigment/KoCompositeOpRegistry.cpp     |  4 ++++
+ libs/pigment/compositeops/KoCompositeOps.h | 16 ++++++++++++++++
+ 2 files changed, 20 insertions(+)
+
+diff --git a/libs/pigment/KoCompositeOpRegistry.cpp b/libs/pigment/KoCompositeOpRegistry.cpp
+index e667bfa..74ab385 100644
+--- a/libs/pigment/KoCompositeOpRegistry.cpp
++++ b/libs/pigment/KoCompositeOpRegistry.cpp
+@@ -13,6 +13,7 @@
+ #include <KoID.h>
+ #include "KoCompositeOp.h"
+ #include "KoColorSpace.h"
++#include "compositeops/KoStudioWetEdgeOps.h"
+ 
+ #include "kis_assert.h"
+ #include "DebugPigment.h"
+@@ -110,6 +111,9 @@ KoCompositeOpRegistry::KoCompositeOpRegistry()
+     m_map.insert(m_categories[6], koidCompositeOverStatic());
+     m_map.insert(m_categories[6], KoID(COMPOSITE_BEHIND          ,  i18nc("Blending mode - Behind", "Behind")));
+     m_map.insert(m_categories[6], KoID(COMPOSITE_GREATER         ,  i18nc("Blending mode - Greater", "Greater")));
++    m_map.insert(m_categories[6], KoID(COMPOSITE_STUDIO_WATERCOLOR, i18nc("Blending mode - Watercolor Edge", "Watercolor Edge")));
++    m_map.insert(m_categories[6], KoID(COMPOSITE_STUDIO_INK_WASH, i18nc("Blending mode - Ink Wash Edge", "Ink Wash Edge")));
++    m_map.insert(m_categories[6], KoID(COMPOSITE_STUDIO_PRINT, i18nc("Blending mode - Printed Edge", "Printed Edge")));
+     m_map.insert(m_categories[6], KoID(COMPOSITE_OVERLAY         ,  i18nc("Blending mode - Overlay", "Overlay")));
+     m_map.insert(m_categories[6], KoID(COMPOSITE_LAMBERT_LIGHTING, i18nc("Blending mode - Lambert Lighting (Linear)", "Lambert Lighting (Linear)")));
+     m_map.insert(m_categories[6], KoID(COMPOSITE_LAMBERT_LIGHTING_GAMMA_2_2, i18nc("Blending mode - Lambert Lighting (Gamma 2.2)", "Lambert Lighting (Gamma 2.2)")));
+diff --git a/libs/pigment/compositeops/KoCompositeOps.h b/libs/pigment/compositeops/KoCompositeOps.h
+index e3f78e8..2d319c6 100644
+--- a/libs/pigment/compositeops/KoCompositeOps.h
++++ b/libs/pigment/compositeops/KoCompositeOps.h
+@@ -26,6 +26,7 @@
+ #include "compositeops/KoCompositeOpDestinationIn.h"
+ #include "compositeops/KoCompositeOpDestinationAtop.h"
+ #include "compositeops/KoCompositeOpGreater.h"
++#include "compositeops/KoStudioWetEdgeOps.h"
+ #include "compositeops/KoCompositeOpMarker.h"
+ #include "compositeops/KoAlphaDarkenParamsWrapper.h"
+ #include "compositeops/KoColorSpaceBlendingPolicy.h"
+@@ -163,6 +164,17 @@ struct AddGeneralOps<Traits, true>
+         }
+      }
+ 
++     template<CompositeFunc func, class Paint>
++     static void addWetEdge(KoColorSpace* cs, const QString& id) {
++        if constexpr (std::is_base_of_v<KoCmykTraits<typename Traits::channels_type>, Traits>) {
++            if (useSubtractiveBlendingForCmykColorSpaces()) {
++                cs->addCompositeOp(new KoStudioWetEdgeOp<Traits, func, KoSubtractiveBlendingPolicy<Traits>, Paint>(cs, id));
++                return;
++            }
++        }
++        cs->addCompositeOp(new KoStudioWetEdgeOp<Traits, func, KoAdditiveBlendingPolicy<Traits>, Paint>(cs, id));
++     }
++
+      template<typename Functor>
+      static void add(KoColorSpace* cs, const QString& id, const QString& category) {
+          if constexpr (std::is_base_of_v<KoCmykTraits<typename Traits::channels_type>, Traits>) {
+@@ -207,6 +219,10 @@ struct AddGeneralOps<Traits, true>
+             cs->addCompositeOp(new KoCompositeOpGreater<Traits, KoAdditiveBlendingPolicy<Traits>>(cs));
+          }
+ 
++         addWetEdge<&cfMultiply<Arg>, KoStudioWetEdge::Watercolor>(cs, COMPOSITE_STUDIO_WATERCOLOR);
++         addWetEdge<&cfMultiply<Arg>, KoStudioWetEdge::InkWash>(cs, COMPOSITE_STUDIO_INK_WASH);
++         addWetEdge<&cfStudioPlainPaint<Arg>, KoStudioWetEdge::Print>(cs, COMPOSITE_STUDIO_PRINT);
++
+          add<CFOverlay<Arg>        >(cs, COMPOSITE_OVERLAY       , KoCompositeOp::categoryMix());
+          add<CFGrainMerge<Arg>     >(cs, COMPOSITE_GRAIN_MERGE   , KoCompositeOp::categoryMix());
+          add<CFGrainExtract<Arg>   >(cs, COMPOSITE_GRAIN_EXTRACT , KoCompositeOp::categoryMix());
+-- 
+2.43.0
+

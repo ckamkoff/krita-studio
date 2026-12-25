@@ -26,6 +26,8 @@
 #include <KoResourceCacheInterface.h>
 #include <brushengine/kis_paintop_preset.h>
 #include <brushengine/kis_paintop_settings.h>
+#include <commands/kis_image_layer_add_command.h>
+#include <commands_new/kis_transaction_based_command.h>
 #include <kis_algebra_2d.h>
 #include <kis_annotation.h>
 #include <kis_fill_painter.h>
@@ -33,6 +35,11 @@
 #include <kis_group_layer.h>
 #include <kis_paint_device.h>
 #include <kis_paint_layer.h>
+#include <kis_processing_applicator.h>
+#include <kis_sequential_iterator.h>
+#include <kis_transaction.h>
+
+#include <cstring>
 
 namespace
 {
@@ -47,6 +54,7 @@ struct DecodedPaper {
     QByteArray imageData;
     int rotation {0};
     QImage heightMap;
+    QColor color;
     KoPatternSP pattern;
 };
 
@@ -85,6 +93,8 @@ const DecodedPaper &decode(const KisStudioPaper &paper)
     }
 
     QImage image = QImage::fromData(paper.imageData);
+    // A text entry in the PNG file, for example "#c9a878". Papers of the user don't have it.
+    cache->color = QColor(image.text(QStringLiteral("studio-color")));
     if (!image.isNull()) {
         image = image.convertToFormat(QImage::Format_Grayscale8);
         if (paper.rotation) {
@@ -201,6 +211,11 @@ void KisStudioPaper::setForImage(KisImageSP image, const KisStudioPaper &paper)
     }
     image->setModifiedWithoutUndo();
     Q_EMIT KisStudioNotifier::instance()->sigPaperChanged(image);
+}
+
+QColor KisStudioPaper::color() const
+{
+    return decode(*this).color;
 }
 
 QImage KisStudioPaper::heightMap() const
@@ -327,6 +342,71 @@ void KisStudioPaper::applyToPreset(KisImageSP image, KisPaintOpPresetSP preset)
     resources << decoded.pattern;
     settings->setResourcesInterface(QSharedPointer<KisLocalStrokeResources>::create(resources));
     settings->setResourceCacheInterface(cache);
+}
+
+namespace
+{
+/// Whether the layer is one opaque colour everywhere, like the background of a new picture
+bool isPlain(KisPaintDeviceSP device, const QRect &bounds)
+{
+    KoColor first = device->defaultPixel();
+    const QRect painted = device->nonDefaultPixelArea() & bounds;
+    if (!painted.isEmpty()) {
+        if (painted != bounds) return false;
+        first = device->pixel(bounds.topLeft());
+        KisSequentialConstIterator it(device, bounds);
+        const int size = device->pixelSize();
+        while (it.nextPixel()) {
+            if (memcmp(it.oldRawData(), first.data(), size) != 0) return false;
+        }
+    }
+    return first.opacityU8() == OPACITY_OPAQUE_U8;
+}
+
+struct FillLayerCommand : public KisTransactionBasedCommand {
+    FillLayerCommand(KisPaintDeviceSP device, const KoColor &color)
+        : m_device(device)
+        , m_color(color)
+    {
+    }
+    KUndo2Command *paint() override
+    {
+        KisTransaction transaction(m_device);
+        m_device->clear();
+        m_device->setDefaultPixel(m_color);
+        return transaction.endAndTake();
+    }
+    KisPaintDeviceSP m_device;
+    KoColor m_color;
+};
+}
+
+bool KisStudioPaper::colorBackground(KisImageSP image)
+{
+    const KisStudioPaper paper = forImage(image);
+    if (!paper.isValid() || !paper.color().isValid()) return false;
+
+    KisNodeSP bottom = image->root()->firstChild();
+    while (bottom && !bottom->inherits("KisLayer")) bottom = bottom->nextSibling();
+    KisPaintLayerSP layer = qobject_cast<KisPaintLayer *>(bottom.data());
+
+    image->waitForDone();
+    const bool recolor = layer && !layer->isAnimated() && isPlain(layer->paintDevice(), image->bounds());
+
+    KisProcessingApplicator applicator(image, recolor ? KisNodeSP(layer) : image->root(), KisProcessingApplicator::NONE,
+                                       KisImageSignalVector(), kundo2_i18n("Paper Color"));
+    if (recolor) {
+        applicator.applyCommand(new FillLayerCommand(layer->paintDevice(), KoColor(paper.color(), layer->paintDevice()->colorSpace())));
+    } else {
+        layer = new KisPaintLayer(image, i18n("Paper color"), OPACITY_OPAQUE_U8, image->colorSpace());
+        layer->paintDevice()->setDefaultPixel(KoColor(paper.color(), image->colorSpace()));
+        applicator.applyCommand(new KisImageLayerAddCommand(image, layer, image->root(), KisNodeSP(),
+                                                            KisImageLayerAddCommand::DoRedoUpdates
+                                                                | KisImageLayerAddCommand::DoUndoUpdates
+                                                                | KisImageLayerAddCommand::DontActivateOnAddition));
+    }
+    applicator.end();
+    return true;
 }
 
 bool KisStudioPaper::addToImageForExport(KisImageSP image)

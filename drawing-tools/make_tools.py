@@ -20,6 +20,7 @@ import hashlib
 import io
 import os
 import re
+import struct
 import sys
 import zipfile
 from xml.sax.saxutils import escape, quoteattr
@@ -61,6 +62,7 @@ def light_tip(alpha, light):
     """light: -1 (black) .. 0 (the paint's own colour) .. 1 (white)"""
     grey = np.clip(127 + light * 127, 0, 255).astype(np.uint8)
     a = (np.clip(alpha, 0, 1) * 255 + 0.5).astype(np.uint8)
+    grey = np.broadcast_to(grey, a.shape)
     return Image.fromarray(np.dstack([grey, grey, grey, a]), "RGBA")
 
 
@@ -192,6 +194,18 @@ def png(image):
     return out.getvalue()
 
 
+def gih(name, images):
+    """An animated tip: Krita picks one of the pictures at random for every dab"""
+    out = [f"studio {name}\n{len(images)} ncells:{len(images)} dim:1 rank0:{len(images)} sel0:random\n".encode()]
+    for i, image in enumerate(images):
+        label = f"studio {name} {i + 1}".encode() + b"\0"
+        light = image.mode == "RGBA"
+        data = image.tobytes() if light else (255 - np.asarray(image)).tobytes()
+        out.append(struct.pack(">7I", 28 + len(label), 2, image.width, image.height, 4 if light else 1, 0x47494D50, 10))
+        out.append(label + data)
+    return b"".join(out)
+
+
 # --------------------------------------------------------------- settings
 
 ALWAYS = dict(pressure="0,0;1,1;")
@@ -260,7 +274,7 @@ class Tool:
                              "MaskingBrush/Enabled": False}
         s.update(option("Opacity", opacity))
         s.update(option("Flow", 1.0))
-        self.tip = tip if isinstance(tip, str) and tip in TIPS else None
+        self.tip = None if tip.startswith("<Brush") else tip
         self.image_tip = (tip, spacing, angle) if self.tip else None
         if not self.tip:
             s["brush_definition"] = tip
@@ -288,14 +302,16 @@ class Tool:
         if self.image_tip:
             name, spacing, angle = self.image_tip
             data, width, light = tips[name]
+            animated = data.startswith(b"studio")  # several tips in one file, see gih()
+            kind, file = ("gih_brush", f"studio_{name}.gih") if animated else ("png_brush", f"studio_{name}.png")
             s["brush_definition"] = (
-                f'<Brush type="png_brush" BrushVersion="2" filename="studio_{name}.png" '
+                f'<Brush type="{kind}" BrushVersion="2" filename="{file}" '
                 f'md5sum="{hashlib.md5(data).hexdigest()}" scale="{self.size / width:g}" spacing="{spacing:g}" '
                 f'useAutoSpacing="0" autoSpacingCoeff="1" angle="{np.radians(angle):g}" '
                 f'brushApplication="{2 if light else 0}" AdjustmentMidPoint="127" BrightnessAdjustment="0" '
                 f'ContrastAdjustment="0" AutoAdjustMidPoint="0" AdjustmentVersion="2"/>')
-            s["requiredBrushFile"] = f"studio_{name}.png"
-            s["requiredBrushFilesList"] = f"studio_{name}.png"
+            s["requiredBrushFile"] = file
+            s["requiredBrushFilesList"] = file
         if self.grain:
             md5 = hashlib.md5(grains[self.grain]).hexdigest()
             s["Texture/Pattern/PatternMD5"] = base64.b64encode(bytes.fromhex(md5)).decode()
@@ -456,26 +472,29 @@ def tools():
 
 # ----------------------------------------------------------------- bundle
 
-def build():
+def build(tip_makers=None, grain_makers=None, made=None, seed=7000):
     """Everything in the bundle: path -> bytes, and the finished tools"""
     files = {}
     tips, grains = {}, {}
-    for i, (name, make) in enumerate(TIPS.items(), 1):
-        image = make(np.random.default_rng(7000 + i))
-        tips[name] = (png(image), image.width, image.mode == "RGBA")
-        files[f"brushes/studio_{name}.png"] = tips[name][0]
-    for i, (name, make) in enumerate(GRAINS.items(), 1):
-        height = make(np.random.default_rng(8000 + i))[:512 * 2, :512 * 2]
+    for i, (name, make) in enumerate((tip_makers or TIPS).items(), 1):
+        image = make(np.random.default_rng(seed + i))
+        first = image[0] if isinstance(image, list) else image
+        data = gih(name, image) if isinstance(image, list) else png(image)
+        tips[name] = (data, first.width, first.mode == "RGBA")
+        files[f"brushes/studio_{name}.{'gih' if isinstance(image, list) else 'png'}"] = data
+    for i, (name, make) in enumerate((grain_makers or GRAINS).items(), 1):
+        height = make(np.random.default_rng(seed + 1000 + i))
         grains[name] = png(Image.fromarray((height * 255 + 0.5).astype(np.uint8), "L"))
         files[f"patterns/studio_{name}.png"] = grains[name]
-    made = tools()
+    made = made or tools()
     for t in made:
         t.finish(tips, grains)
         files[f"paintoppresets/{t.file}.kpp"] = t.kpp()
     return files, made
 
 
-def write_bundle(path, files, made):
+def write_bundle(path, files, made, title="Krita Studio drawing tools", preview="studio_medium_paint_marker",
+                 about="Acrylic paint markers, markers, pens, pencils, crayons and helpers."):
     group = {f"paintoppresets/{t.file}.kpp": t.group for t in made}
     manifest = ['<?xml version="1.0" encoding="UTF-8"?>',
                 '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2">',
@@ -489,13 +508,13 @@ def write_bundle(path, files, made):
             entry += "/>"
         manifest.append(entry)
     manifest.append("</manifest:manifest>\n")
-    meta = """<?xml version="1.0" encoding="UTF-8"?>
+    meta = f"""<?xml version="1.0" encoding="UTF-8"?>
 <meta:meta xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
  <meta:generator>Krita Studio</meta:generator>
  <meta:bundle-version>1</meta:bundle-version>
- <dc:title>Krita Studio drawing tools</dc:title>
+ <dc:title>{title}</dc:title>
  <dc:author>Krita Studio</dc:author>
- <dc:description>Acrylic paint markers, markers, pens, pencils, crayons and helpers.</dc:description>
+ <dc:description>{about}</dc:description>
  <meta:initial-creator>Krita Studio</meta:initial-creator>
  <dc:creator>Krita Studio</dc:creator>
  <meta:creation-date>25/12/2026</meta:creation-date>
@@ -503,7 +522,7 @@ def write_bundle(path, files, made):
  <meta:meta-userdefined meta:name="license" meta:value="CC0-1.0"/>
 </meta:meta>
 """
-    preview = files["paintoppresets/studio_medium_paint_marker.kpp"]
+    preview = files[f"paintoppresets/{preview}.kpp"]
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with zipfile.ZipFile(path, "w") as out:
         def add(name, data, how=zipfile.ZIP_DEFLATED):

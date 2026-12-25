@@ -7,6 +7,7 @@
 #define KISSTUDIOPAPER_H
 
 #include <QByteArray>
+#include <QColor>
 #include <QImage>
 #include <QString>
 
@@ -55,6 +56,9 @@ struct KRITAUI_EXPORT KisStudioPaper : boost::equality_comparable<KisStudioPaper
     /// Set the paper of the document; an invalid paper removes it
     static void setForImage(KisImageSP image, const KisStudioPaper &paper);
 
+    /// The colour of the sheet itself, invalid if the image file doesn't name one
+    QColor color() const;
+
     /// Height map, rotated but not scaled (the way brushes get it)
     QImage heightMap() const;
 
@@ -71,6 +75,15 @@ struct KRITAUI_EXPORT KisStudioPaper : boost::equality_comparable<KisStudioPaper
      * uses its texture for something other than grain.
      */
     static void applyToPreset(KisImageSP image, KisPaintOpPresetSP preset);
+
+    /**
+     * Give the picture a background in the colour of the paper, as one step
+     * that can be undone. A bottom layer without any drawing is recoloured,
+     * otherwise a new layer goes below everything.
+     *
+     * Returns false when nothing was done, because the paper has no colour.
+     */
+    static bool colorBackground(KisImageSP image);
 
     /**
      * Add the visible paper to \p image as a real layer on top of everything,

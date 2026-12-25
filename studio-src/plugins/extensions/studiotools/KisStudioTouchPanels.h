@@ -30,6 +30,8 @@ class KisStudioPaperPanel : public QObject
     Q_PROPERTY(bool hasDocument READ hasDocument NOTIFY changed)
     Q_PROPERTY(bool hasPaper READ hasPaper NOTIFY changed)
     Q_PROPERTY(QString name READ name NOTIFY changed)
+    /// The colour of the sheet, empty if the paper has none
+    Q_PROPERTY(QString paperColor READ paperColor NOTIFY changed)
     Q_PROPERTY(bool active READ isActive WRITE setActive NOTIFY changed)
     Q_PROPERTY(bool visibleGrain READ hasVisibleGrain NOTIFY changed)
     Q_PROPERTY(qreal scale READ scale WRITE setScale NOTIFY changed)
@@ -48,6 +50,7 @@ public:
     bool hasDocument() const;
     bool hasPaper() const { return m_paper.isValid(); }
     QString name() const { return m_paper.name; }
+    QString paperColor() const;
     bool isActive() const { return m_paper.isActive(); }
     bool hasVisibleGrain() const { return m_paper.isVisible(); }
     qreal scale() const { return m_paper.scale; }
@@ -70,6 +73,7 @@ public:
     Q_INVOKABLE void open();
     Q_INVOKABLE void use(int row);
     Q_INVOKABLE void rotate();
+    Q_INVOKABLE void colorBackground();
     Q_INVOKABLE void importPaper();
     Q_INVOKABLE void removeCurrent();
 
