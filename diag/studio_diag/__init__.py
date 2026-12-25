@@ -4,6 +4,7 @@ from PyQt5.QtCore import QObject, QEvent, QTimer
 from PyQt5.QtWidgets import QWidget, QApplication, QDockWidget, QToolBar
 T0 = time.time()
 def say(*a): print("DIAG %.3f" % (time.time() - T0), *a, flush=True)
+say("loaded")
 NAMES = {QEvent.Resize: "Resize", QEvent.Show: "Show", QEvent.Hide: "Hide", QEvent.LayoutRequest: "LayoutRequest",
          QEvent.Move: "Move", QEvent.StyleChange: "StyleChange", QEvent.TabletPress: "PRESS", QEvent.TabletRelease: "RELEASE"}
 def name(w): return "%s/%s" % (w.metaObject().className(), w.objectName())

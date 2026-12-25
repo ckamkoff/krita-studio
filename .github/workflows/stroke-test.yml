@@ -103,6 +103,7 @@ jobs:
           adb push diag/studio_diag diag/studio_diag.desktop $F/share/krita/pykrita/ >/dev/null
           adb shell "chown -R $own:$own $F/share/krita/pykrita/studio_diag*"
           adb logcat -G 16M
+          (adb logcat -v raw -s python.stdout python.stderr > diag.txt &) 
           adb push kritarc /data/local/tmp/rc >/dev/null; adb shell "cat /data/local/tmp/rc > $rc"
           adb shell am start -W -n "krita.studio/$activity"
           sleep 60; adb shell input tap 924 1822   # "Close" in the donation dialog
@@ -128,7 +129,7 @@ jobs:
           mkdir -p out
           adb logcat -d > out/logcat.txt || true
           adb logcat -b crash -d | tail -80 || true
-          echo "== DIAG"; grep -a "DIAG" out/logcat.txt | sed "s/.*DIAG/DIAG/" | tail -2500
+          echo "== DIAG"; wc -l diag.txt; head -50 diag.txt; grep -a "^DIAG" diag.txt | grep -v LayoutRequest | tail -3000
           echo "== Krita Studio"
           grep -iE "krita\.studio|StudioBridge|StudioTuning|performance hints" out/logcat.txt | grep -v "ActivityTaskManager\|ClipboardService" | tail -60 || true
           echo "== folder and settings"
