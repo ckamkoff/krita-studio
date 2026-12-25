@@ -120,15 +120,12 @@ jobs:
           tap 93 2741; stroke 500 1000 700 1000
           tap 903 2741; shot 10-strip-export
           tap 300 2880 8; shot 11-gif-dialog
-          tap 1164 1903 30; shot 11b-after-gif
+          tap 1168 1737 1; shot 11b-saving-gif; sleep 25; shot 11b2-after-gif
           tap 924 1589                               # "OK" if it was refused
           tap 903 2741; tap 520 2880 8; shot 11c-frames-dialog
-          tap 1164 1903 20; shot 11d-after-frames
-          tap 903 2741; tap 136 2880 8; shot 11e-mp4-dialog
-          tap 1164 1903 25; shot 11f-after-mp4
-          # does this Android encode anything at all? Its own screen recorder:
-          adb shell screenrecord --time-limit 2 --size 640x1024 /sdcard/own.mp4 || true
-          adb shell ls -l /sdcard/own.mp4 /dev/dma_heap || true
+          adb shell input keyevent 66; sleep 2; shot 11d-saving-frames; sleep 15; shot 11d2-after-frames
+          # MP4 can't be tried here: this Android has no buffers for its encoder
+          # ("GraphicBufferAllocator: Failed to allocate ... format 35")
           adb shell 'ls -lR "/sdcard/Krita Studio/exports"'
 
       - name: Result
