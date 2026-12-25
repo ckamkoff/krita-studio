@@ -12,6 +12,7 @@
 #include <QStringList>
 #include <QVector>
 
+class KisView;
 class KisDocument;
 class KisViewManager;
 
@@ -84,6 +85,7 @@ private:
 
     KisDocument *create(const Item &item, QString *error) const;
     void addReferences(KisDocument *document, const QStringList &files) const;
+    static void showWithReferences(KisView *view);
     void store(const QString &kind);
     void say(const QString &message);
 

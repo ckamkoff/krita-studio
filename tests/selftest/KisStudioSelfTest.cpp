@@ -1187,6 +1187,11 @@ private:
         check(QFile::exists(root + "/work/still-life.kra"), "it has its own file");
         check(viewManager()->document()->referenceImagesLayer() && viewManager()->document()->referenceImagesLayer()->referenceImages().size() == 1,
               "the reference is beside it, and nothing from outside the folder");
+        {
+            const QRectF beside = viewManager()->document()->referenceImagesLayer()->referenceImages().first()->boundingRect();
+            const QRectF onScreen = canvas()->coordinatesConverter()->documentToWidget(beside);
+            check(QRectF(canvas()->canvasWidget()->rect()).contains(onScreen), "and it is on the screen");
+        }
         check(text(rowOf("Still life"), "status") == "Started", "it counts as started");
         screenshot("exchange.png");
 

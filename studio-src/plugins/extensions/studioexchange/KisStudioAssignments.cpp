@@ -17,6 +17,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QTimer>
 
 #include <algorithm>
 #include <memory>
@@ -34,6 +35,8 @@
 #include <KisViewManager.h>
 #include <KoColorSpaceRegistry.h>
 #include <kis_annotation.h>
+#include <kis_canvas2.h>
+#include <kis_canvas_controller.h>
 #include <kis_config.h>
 #include <kis_coordinates_converter.h>
 #include <kis_image.h>
@@ -264,8 +267,23 @@ void KisStudioAssignments::open(int row)
         return;
     }
     KisPart::instance()->addDocument(document);
-    window->addViewAndNotifyLoadingCompleted(document);
+    KisView *view = window->addViewAndNotifyLoadingCompleted(document);
+    // Krita fits the page itself to the screen once the view has its size
+    QTimer::singleShot(600, view, [view] { showWithReferences(view); });
     refresh();
+}
+
+/// The page and the pictures beside it, with a margin for the toolbars
+void KisStudioAssignments::showWithReferences(KisView *view)
+{
+    const KisReferenceImagesLayerSP layer = view->document() ? view->document()->referenceImagesLayer() : nullptr;
+    if (!layer || !view->canvasBase() || !view->canvasController()) return;
+    const KisCoordinatesConverter *converter = view->canvasBase()->coordinatesConverter();
+    QRectF all = converter->imageToDocument(QRectF(view->image()->bounds()));
+    for (const KisReferenceImage *reference : layer->referenceImages()) all |= reference->boundingRect();
+    const qreal margin = 0.09 * qMax(all.width(), all.height());
+    all.adjust(-margin, -margin, margin, margin);
+    view->canvasController()->zoomTo(converter->documentToWidget(all).toAlignedRect());
 }
 
 KisDocument *KisStudioAssignments::create(const Item &item, QString *error) const
