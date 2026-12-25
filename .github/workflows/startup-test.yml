@@ -23,8 +23,8 @@ jobs:
       matrix:
         # run_id: the "Android arm64" run whose APK to test
         include:
-          - {name: tuned, run_id: "51743005846"}
-          - {name: trials, run_id: "51743005846"}   # pen trials switched on
+          - {name: tuned, run_id: "51778664803"}
+          - {name: trials, run_id: "51778664803"}   # pen trials switched on
           - {name: stock, run_id: "48457902100"}    # plain Krita 5.3.5
     env:
       RUN_ID: ${{ matrix.run_id }}
@@ -84,13 +84,12 @@ jobs:
           if [ "${{ matrix.name }}" = trials ]; then
             adb root; sleep 3; adb connect "$ANDROID_SERIAL"
             adb shell am force-stop krita.studio
-            rc="$(adb shell find /data/user/0/krita.studio/ -name kritarc | tr -d '\r' | head -1)"; echo "settings: $rc"; adb shell id; [ -n "$rc" ] || { adb shell 'ls -la /data/user/0/krita.studio/files /data/user/0/krita.studio/files/settings; find /data/user/0 /storage/emulated/0 /data/media \( -name "*rc" -o -name "*.log" \)' | head -60; }
+            rc=/data/media/0/Android/data/krita.studio/files/settings/kritarc
             for t in shortDisplayDelay unbufferedPen predictedOutline; do
               adb shell "sed -i 's/^switch_$t=.*//; s/^\[KritaStudioTuning\]/&\nswitch_$t=true/' $rc"
             done
             adb shell am start -W -n "krita.studio/$activity"
             sleep 40; adb shell input tap 924 1555; sleep 3
-            adb shell "grep -E 'KritaStudio|switch_|applied_|fpsLimit|tabletEvents|textureSize|undoStack|memorySoft|levelOfDetail' $rc"
           fi
           adb shell input keycombination 113 42   # Ctrl+N
           sleep 10; shot 3-new-image
@@ -118,6 +117,8 @@ jobs:
           echo "== Krita Studio"
           grep -iE "krita\.studio|StudioBridge|StudioTuning|performance hints" out/logcat.txt | grep -v "ActivityTaskManager\|ClipboardService" | tail -60 || true
           echo "== folder and settings"
+          adb shell "grep -E 'KritaStudio|switch_|applied_|fpsLimit|tabletEvents|textureSize|undoStack|memorySoft|maxSwap|levelOfDetail' /sdcard/Android/data/krita.studio/files/settings/kritarc" || true
+          adb shell ls /sdcard/Android/data/krita.studio/files/settings || true
           adb shell 'ls -R "/sdcard/Krita Studio"' || true
           # small copies of the pictures, readable from the log
           for f in out/*.png; do
