@@ -12,14 +12,14 @@ the shared storage.
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01Pb5RL3KbycckiRwtckFzm8
 ---
- .../KisAndroidMediaEncoderRunnable.cpp        |  6 +++-
- libs/ui/animation/KisAnimationRender.cpp      |  8 +++++
- libs/ui/animation/KisDlgAnimationRenderer.cpp | 29 +++++++++++++------
- plugins/dockers/recorder/recorder_config.cpp  |  5 ++--
- plugins/dockers/recorder/recorder_export.cpp  |  9 +++++-
- .../dockers/recorder/recorderdocker_dock.cpp  |  5 +++-
- .../plugin_importer_extension.py              |  6 +++-
- 7 files changed, 53 insertions(+), 15 deletions(-)
+ .../KisAndroidMediaEncoderRunnable.cpp        |  6 ++-
+ libs/ui/animation/KisAnimationRender.cpp      |  8 ++++
+ libs/ui/animation/KisDlgAnimationRenderer.cpp | 43 +++++++++++++++----
+ plugins/dockers/recorder/recorder_config.cpp  |  5 ++-
+ plugins/dockers/recorder/recorder_export.cpp  |  9 +++-
+ .../dockers/recorder/recorderdocker_dock.cpp  |  5 ++-
+ .../plugin_importer_extension.py              |  6 ++-
+ 7 files changed, 67 insertions(+), 15 deletions(-)
 
 diff --git a/libs/ui/animation/KisAndroidMediaEncoderRunnable.cpp b/libs/ui/animation/KisAndroidMediaEncoderRunnable.cpp
 index 28aae9c..7421919 100644
@@ -72,7 +72,7 @@ index ad18b96..a248783 100644
  }
  
 diff --git a/libs/ui/animation/KisDlgAnimationRenderer.cpp b/libs/ui/animation/KisDlgAnimationRenderer.cpp
-index 4994930..ee63426 100644
+index 4994930..1fb36b4 100644
 --- a/libs/ui/animation/KisDlgAnimationRenderer.cpp
 +++ b/libs/ui/animation/KisDlgAnimationRenderer.cpp
 @@ -6,6 +6,7 @@
@@ -132,6 +132,27 @@ index 4994930..ee63426 100644
          }
      }
  #endif
+@@ -1034,6 +1045,20 @@ void KisDlgAnimationRenderer::slotExportTypeChanged()
+         m_page->lblWarnings->hide();
+         m_page->stkExport->setCurrentWidget(m_page->pgImages);
+     }
++
++    // Tablets refuse videos much larger than 1920 pixels, so start with a size
++    // that works, as the recorder does. Pictures keep the size of the canvas.
++    const QSize full = m_image->bounds().size();
++    QSize video = full;
++    if (qMax(video.width(), video.height()) > 1920) video.scale(1920, 1920, Qt::KeepAspectRatio);
++    video = QSize(qMax(2, video.width() & ~1), qMax(2, video.height() & ~1));
++    const QSize current(m_page->intWidth->value(), m_page->intHeight->value());
++    if (current == full || current == video) {
++        KisSignalsBlocker b(m_page->intWidth, m_page->intHeight);
++        const QSize wanted = wantVideoExport() ? video : full;
++        m_page->intWidth->setValue(wanted.width());
++        m_page->intHeight->setValue(wanted.height());
++    }
+ #else
+     // if a video format needs to be outputted
+     if (m_page->shouldExportOnlyVideo->isChecked()) {
 diff --git a/plugins/dockers/recorder/recorder_config.cpp b/plugins/dockers/recorder/recorder_config.cpp
 index 3d54f12..736d2fb 100644
 --- a/plugins/dockers/recorder/recorder_config.cpp
