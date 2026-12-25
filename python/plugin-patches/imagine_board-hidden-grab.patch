@@ -1,0 +1,40 @@
+Do not take a picture of a panel that is not visible.
+
+Its picture of itself also restarted the timer that asks for the next one, so the
+hidden docker did this once a second. In the touch interface, where the dockers
+are hidden, that resized the canvas and bent pen strokes.
+
+diff --git a/imagine_board/imagine_board_modulo.py b/imagine_board/imagine_board_modulo.py
+index 2f18084..707b8b6 100644
+--- a/imagine_board/imagine_board_modulo.py
++++ b/imagine_board/imagine_board_modulo.py
+@@ -1308,6 +1308,9 @@ class ImagineBoard_Preview( QtWidgets.QWidget ):
+         scale = self.pcam_z - ( ( ey - self.oy ) / factor )
+         self.cam_z = Limit_Range( scale, 0, 100 )
+     def Camera_Grab( self ):
++        # A hidden panel has nothing to pick from, and grab() on one makes Qt lay
++        # out the whole window as if it were shown: the canvas jumps mid-stroke.
++        if self.isVisible() == False: return
+         try:self.qimage_grab = self.grab().toImage()
+         except:pass
+ 
+@@ -2614,6 +2617,9 @@ class ImagineBoard_Grid( QtWidgets.QWidget ):
+             self.GRID_INDEX.emit( self.pagination_index )
+             self.pagination_index = None
+     def Camera_Grab( self ):
++        # A hidden panel has nothing to pick from, and grab() on one makes Qt lay
++        # out the whole window as if it were shown: the canvas jumps mid-stroke.
++        if self.isVisible() == False: return
+         try:self.qimage_grab = self.grab().toImage()
+         except:pass
+ 
+@@ -3712,6 +3718,9 @@ class ImagineBoard_Reference( QtWidgets.QWidget ):
+         for i in range( 0, self.pin_count ):
+             self.Pin_Draw_QPixmap( self.pin_list, i )
+     def Camera_Grab( self ):
++        # A hidden panel has nothing to pick from, and grab() on one makes Qt lay
++        # out the whole window as if it were shown: the canvas jumps mid-stroke.
++        if self.isVisible() == False: return
+         try:self.qimage_grab = self.grab().toImage()
+         except:pass
+ 

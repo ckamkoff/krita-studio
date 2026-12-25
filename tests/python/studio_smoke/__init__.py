@@ -19,10 +19,10 @@ import traceback
 import zipfile
 
 from krita import Extension, InfoObject, Krita, ManagedColor
-from PyQt5.QtCore import QEvent, QPoint, QRect, Qt, QTimer
+from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer
 from PyQt5.QtGui import QColor, QImage, QKeyEvent
 from PyQt5.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox,
-                             QDockWidget, QLineEdit, QListWidget, QMessageBox,
+                             QDockWidget, QLineEdit, QListWidget, QMdiArea, QMessageBox,
                              QPlainTextEdit, QProgressDialog, QPushButton,
                              QSpinBox, QTableView, QTabWidget, QTreeView,
                              QWidget)
@@ -262,6 +262,36 @@ def t_native_box():
     yield message_box
     yield from press("Yes")
     check(answers == [QMessageBox.Yes], "answer was %r" % answers)
+
+
+class ResizeWatch(QObject):
+    def __init__(self, widget):
+        super().__init__()
+        self.widget, self.sizes = widget, []
+        widget.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Resize:
+            self.sizes.append((event.size().width(), event.size().height()))
+        return False
+
+
+@test("krita", "Canvas only: no hidden plugin panel moves the canvas")
+def t_canvas_still():
+    # A plugin that measures or pictures its hidden docker makes Qt lay out the
+    # whole window; the canvas then changes size and a pen stroke jumps.
+    d = Doc()
+    area = KI.activeWindow().qwindow().findChild(QMdiArea)
+    canvas_only = KI.action("view_show_canvas_only")
+    canvas_only.setChecked(True)
+    yield 3
+    watch = ResizeWatch(area)
+    yield 5
+    area.removeEventFilter(watch)
+    canvas_only.setChecked(False)
+    yield 1
+    d.close()
+    check(not watch.sizes, "the canvas changed size %d times: %s" % (len(watch.sizes), watch.sizes[:6]))
 
 
 # --- Krita's own plugins
