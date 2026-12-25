@@ -1,0 +1,5 @@
+# Build tools, run by the host Python only. Hashes from PyPI.
+sip==6.10.0 --hash=sha256:3bd6e5ab6e5bc8e5531bbf4ff299781bc2ee5c39da876072e0465efdad215896
+PyQt-builder==1.18.1 --hash=sha256:59ba2b1df2692986f3b3d3ba7395a6476c54cab0cc0ece18030ffba574657afc
+setuptools==75.8.2 --hash=sha256:558e47c15f1811c1fa7adbd0096669bf76c1d3f433f58324df69f3f5ecac4e8f
+packaging==24.2 --hash=sha256:09abb1bccd265c01f4a3aa3f7a7db064b36514d2cba19a2f694fe6150451a759

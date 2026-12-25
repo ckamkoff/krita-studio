@@ -97,6 +97,8 @@ for f in "$REPO_ROOT"/deps.d/*.sh; do
   bash "$f" "$KDECI_WORKDIR_PATH/krita/_install"
 done
 shopt -u nullglob
+# Used by .github/workflows/python.yml to test the Python layer on its own.
+[ "${STUDIO_ONLY_DEPS:-0}" != 1 ] || { echo "== STUDIO_ONLY_DEPS: stopping before Krita"; exit 0; }
 run_ci_build --only-build --skip-dependencies-fetch --skip-publishing
 
 python3 -u build-tools/ci-scripts/build-android-package.py
