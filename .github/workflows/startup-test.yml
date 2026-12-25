@@ -14,10 +14,6 @@ permissions:
   contents: read
   actions: read
 
-env:
-  RUN_ID: ${{ matrix.run_id }}
-  ANDROID_SERIAL: localhost:5555
-
 jobs:
   start:
     runs-on: ubuntu-24.04-arm
@@ -30,6 +26,9 @@ jobs:
           - {name: tuned, run_id: "51743005846"}
           - {name: trials, run_id: "51743005846"}   # pen trials switched on
           - {name: stock, run_id: "48457902100"}    # plain Krita 5.3.5
+    env:
+      RUN_ID: ${{ matrix.run_id }}
+      ANDROID_SERIAL: localhost:5555
     steps:
       - name: Tools
         run: |
