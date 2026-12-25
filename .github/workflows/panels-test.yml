@@ -15,7 +15,7 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "51853880668"   # the "Android arm64" run whose APK to test
+  RUN_ID: "51858646152"   # the "Android arm64" run whose APK to test
   ANDROID_SERIAL: localhost:5555
 
 jobs:
@@ -111,8 +111,9 @@ jobs:
           stroke 400 700 700 700; stroke 400 800 700 800; stroke 400 900 700 900
           tap 1672 80; for i in 1 2 3 4; do adb shell input swipe 1400 1500 1400 700 800; sleep 1; done
           tap 1420 1575 6; shot 17-timelapse-export     # "Export Timelapse"
+          tap 1335 1845 40; shot 18-timelapse-done
           adb shell input keyevent 111; sleep 3
-          shot 18-closed
+          tap 1672 80; shot 19-closed
           tap 1173 80; tap 1370 290 4; shot 09-strip
           tap 93 2741; stroke 500 1100 700 1200      # "New" and a drawing in it
           tap 93 2741; stroke 500 1000 700 1000
