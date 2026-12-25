@@ -40,6 +40,14 @@ KisStudioBrushImport::KisStudioBrushImport(QObject *parent, const QVariantList &
 
 void KisStudioBrushImport::slotImport()
 {
+    // The panel for the Krita Studio folder names the files, once
+    const QStringList given = sender() ? sender()->property("studioFiles").toStringList() : QStringList();
+    if (!given.isEmpty()) {
+        sender()->setProperty("studioFiles", QVariant());
+        QMessageBox::information(viewManager()->mainWindowAsQWidget(), i18n("Import Procreate Brushes"), importFiles(given));
+        return;
+    }
+
     KoFileDialog dialog(viewManager()->mainWindowAsQWidget(), KoFileDialog::OpenFiles, "StudioProcreateImport");
     dialog.setCaption(i18n("Import Procreate Brushes"));
 #ifndef Q_OS_ANDROID

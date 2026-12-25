@@ -35,6 +35,13 @@ KRITAGLOBAL_EXPORT QString folder(const QString &name);
 /// Creates the whole folder layout. Returns false without access.
 KRITAGLOBAL_EXPORT bool createFolders();
 
+/// The path of a new file (or folder, without an extension) in "exports" that
+/// doesn't exist yet. Empty if there is no access, so that Krita has to ask.
+KRITAGLOBAL_EXPORT QString newExport(const QString &name, const QString &extension);
+
+/// Where the time-lapse recorder keeps its pictures. Empty if there is no access.
+KRITAGLOBAL_EXPORT QString recordingsFolder();
+
 /// Where autosaves and backups go: our folder if switched on and allowed,
 /// otherwise @p stockLocation. Unsaved work in the other of the two is moved
 /// over, so it is still offered for recovery. GUI thread only.

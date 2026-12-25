@@ -81,7 +81,6 @@ private:
     static QString folder(const QString &name);
     static Item read(const QString &id, const QStringList &files);
     static QString workFile(const QString &id);
-    static bool exportPng(KisDocument *document, const QString &path);
 
     KisDocument *create(const Item &item, QString *error) const;
     void addReferences(KisDocument *document, const QStringList &files) const;

@@ -1,0 +1,220 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Krita Studio <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 21:18:18 +0000
+Subject: [PATCH] Recordings, videos and plugins use the visible Krita Studio
+ folders
+
+Time-lapse recordings go to recordings/, finished videos and animation
+frames to exports/ without asking for a place. The plugin importer can be
+given a file. All of it falls back to asking when there is no access to
+the shared storage.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Pb5RL3KbycckiRwtckFzm8
+---
+ .../KisAndroidMediaEncoderRunnable.cpp        |  6 +++-
+ libs/ui/animation/KisAnimationRender.cpp      |  8 ++++++
+ libs/ui/animation/KisDlgAnimationRenderer.cpp | 28 +++++++++++++------
+ plugins/dockers/recorder/recorder_config.cpp  |  5 ++--
+ plugins/dockers/recorder/recorder_export.cpp  |  9 +++++-
+ .../dockers/recorder/recorderdocker_dock.cpp  |  5 +++-
+ .../plugin_importer_extension.py              |  6 +++-
+ 7 files changed, 52 insertions(+), 15 deletions(-)
+
+diff --git a/libs/ui/animation/KisAndroidMediaEncoderRunnable.cpp b/libs/ui/animation/KisAndroidMediaEncoderRunnable.cpp
+index 28aae9c..7421919 100644
+--- a/libs/ui/animation/KisAndroidMediaEncoderRunnable.cpp
++++ b/libs/ui/animation/KisAndroidMediaEncoderRunnable.cpp
+@@ -10,6 +10,7 @@
+ #include <QImage>
+ #include <QSpinBox>
+ #include <QTemporaryFile>
++#include <QUrl>
+ #include <memory>
+ 
+ #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+@@ -690,7 +691,10 @@ KisMediaEncoderRunnable::EncodeResult KisAndroidMediaEncoderRunnable::encode(QSt
+ 
+     // Set up the encoder.
+     {
+-        QJniObject outputPath = QJniObject::fromString(settings().outputFile);
++        // Java only takes an address; the picker gives one, Krita Studio's folder is a plain path
++        const QString output = settings().outputFile;
++        QJniObject outputPath = QJniObject::fromString(
++            output.startsWith('/') ? QUrl::fromLocalFile(output).toString(QUrl::FullyEncoded) : output);
+         if (ctx.checkObject(QStringLiteral("outputPath"), outputPath)) {
+             return EncodeResult::Failed;
+         }
+diff --git a/libs/ui/animation/KisAnimationRender.cpp b/libs/ui/animation/KisAnimationRender.cpp
+index ad18b96..a248783 100644
+--- a/libs/ui/animation/KisAnimationRender.cpp
++++ b/libs/ui/animation/KisAnimationRender.cpp
+@@ -10,6 +10,7 @@
+ #include <QFileInfo>
+ #include <QDir>
+ #include <QMessageBox>
++#include <KisStudioStorage.h>
+ #include <QApplication>
+ 
+ #include "KisDocument.h"
+@@ -246,6 +247,13 @@ bool KisAnimationRender::render(KisDocument *doc, KisViewManager *viewManager, K
+         QMessageBox::critical(qApp->activeWindow(), i18nc("@title:window", "Rendering error"), i18n("Failed to render animation frames! Output files are incomplete."));
+     } 
+ 
++    // Nobody was asked for a place, so say where it is
++    const QString studioFile = encoderOptions.shouldEncodeVideo ? encoderOptions.videoFileName : encoderOptions.directory;
++    const QString studioExports = KisStudioStorage::folder("exports");
++    if (delayReturnSuccess && !studioExports.isEmpty() && studioFile.startsWith(studioExports + '/')) {
++        viewManager->showFloatingMessage(i18n("Saved in Krita Studio, exports: %1", QFileInfo(studioFile).fileName()), QIcon());
++    }
++
+     return delayReturnSuccess;
+ }
+ 
+diff --git a/libs/ui/animation/KisDlgAnimationRenderer.cpp b/libs/ui/animation/KisDlgAnimationRenderer.cpp
+index 4994930..736f5e7 100644
+--- a/libs/ui/animation/KisDlgAnimationRenderer.cpp
++++ b/libs/ui/animation/KisDlgAnimationRenderer.cpp
+@@ -49,6 +49,7 @@
+ #include "animation/KisMediaEncoderWrapper.h"
+ #else
+ #include "VideoExportOptionsDialog.h"
++#include <KisStudioStorage.h>
+ #include "animation/KisFFMpegWrapper.h"
+ #endif
+ 
+@@ -994,22 +995,31 @@ void KisDlgAnimationRenderer::slotDialogAccepted()
+     m_imageDirectory.clear();
+     m_videoFileName.clear();
+ 
++    // Without a question into Krita Studio's folder for exports, if it can be reached
++    const QString studioName = QFileInfo(m_doc->localFilePath()).completeBaseName();
++
+     if (wantVideoExport()) {
+         KisMediaEncoderFormat *format = KisMediaEncoderWrapper::getFormatByKey(m_page->cmbRenderType->currentData().toString());
+         KIS_SAFE_ASSERT_RECOVER_RETURN(format);
+-        KoFileDialog dialog(this, KoFileDialog::SaveFile, QStringLiteral("ExportAnimation"));
+-        dialog.setMimeTypeFilters(QStringList(KisMimeDatabase::mimeTypeForSuffix(format->extension())));
+-        dialog.setDefaultDir(m_doc->localFilePath());
+-        m_videoFileName = dialog.filename();
++        m_videoFileName = KisStudioStorage::newExport(studioName.isEmpty() ? i18n("Animation") : studioName, format->extension());
+         if (m_videoFileName.isEmpty()) {
+-            return;
++            KoFileDialog dialog(this, KoFileDialog::SaveFile, QStringLiteral("ExportAnimation"));
++            dialog.setMimeTypeFilters(QStringList(KisMimeDatabase::mimeTypeForSuffix(format->extension())));
++            dialog.setDefaultDir(m_doc->localFilePath());
++            m_videoFileName = dialog.filename();
++            if (m_videoFileName.isEmpty()) {
++                return;
++            }
+         }
+ 
+     } else {
+-        KoFileDialog dialog(this, KoFileDialog::OpenDirectory, QStringLiteral("ExportAnimation"));
+-        m_imageDirectory = dialog.filename();
+-        if (m_imageDirectory.isEmpty()) {
+-            return;
++        m_imageDirectory = KisStudioStorage::newExport(i18n("%1 frames", studioName.isEmpty() ? i18n("Animation") : studioName), QString());
++        if (m_imageDirectory.isEmpty() || !QDir().mkpath(m_imageDirectory)) {
++            KoFileDialog dialog(this, KoFileDialog::OpenDirectory, QStringLiteral("ExportAnimation"));
++            m_imageDirectory = dialog.filename();
++            if (m_imageDirectory.isEmpty()) {
++                return;
++            }
+         }
+     }
+ #endif
+diff --git a/plugins/dockers/recorder/recorder_config.cpp b/plugins/dockers/recorder/recorder_config.cpp
+index 3d54f12..736d2fb 100644
+--- a/plugins/dockers/recorder/recorder_config.cpp
++++ b/plugins/dockers/recorder/recorder_config.cpp
+@@ -7,6 +7,7 @@
+ #include "recorder_config.h"
+ 
+ #include <kis_config.h>
++#include <KisStudioStorage.h>
+ 
+ #include <QString>
+ #include <QDir>
+@@ -40,9 +41,9 @@ RecorderConfig::~RecorderConfig()
+ QString RecorderConfig::snapshotDirectory() const
+ {
+     // On Android, there's no user-visible directory we can write to, so we
+-    // default to nothing here.
++    // default to nothing here. Krita Studio may have one.
+ #ifdef Q_OS_ANDROID
+-    const QString defaultValue;
++    const QString defaultValue = KisStudioStorage::recordingsFolder();
+ #else
+     const QString &defaultValue = defaultSnapshotDirectory;
+ #endif
+diff --git a/plugins/dockers/recorder/recorder_export.cpp b/plugins/dockers/recorder/recorder_export.cpp
+index 05cd554..a7dde08 100644
+--- a/plugins/dockers/recorder/recorder_export.cpp
++++ b/plugins/dockers/recorder/recorder_export.cpp
+@@ -14,6 +14,7 @@
+ #include <klocalizedstring.h>
+ #include <kis_icon_utils.h>
+ #include "kis_config.h"
++#include <KisStudioStorage.h>
+ #include "KoFileDialog.h"
+ #include "KisMimeDatabase.h"
+ 
+@@ -816,7 +817,13 @@ void RecorderExport::onButtonExportClicked()
+ #ifdef Q_OS_ANDROID
+     KisMediaEncoderFormat *format = KisMediaEncoderWrapper::getFormatByKey(settings->selectedFormat);
+     KIS_SAFE_ASSERT_RECOVER_RETURN(format);
+-    settings->videoFilePath = d->requestFile(format->extension());
++    // Without a question into Krita Studio's folder for exports, if it can be reached
++    settings->videoFilePath = KisStudioStorage::newExport(i18n("Time-lapse"), format->extension());
++    if (settings->videoFilePath.isEmpty()) {
++        settings->videoFilePath = d->requestFile(format->extension());
++    }
++    // Android only opens files in other apps that came from its own picker
++    d->ui->buttonWatchIt->setVisible(!settings->videoFilePath.startsWith('/'));
+     if (settings->videoFilePath.isEmpty()) {
+         return;
+     }
+diff --git a/plugins/dockers/recorder/recorderdocker_dock.cpp b/plugins/dockers/recorder/recorderdocker_dock.cpp
+index 631b5e3..40649e1 100644
+--- a/plugins/dockers/recorder/recorderdocker_dock.cpp
++++ b/plugins/dockers/recorder/recorderdocker_dock.cpp
+@@ -557,7 +557,10 @@ bool RecorderDockerDock::onRecordButtonToggled(bool checked)
+     // happen on Android, other operating systems have a non-empty default that
+     // the user is not able to clear out via the user interface.
+     if (checked && d->snapshotDirectory.isEmpty()) {
+-        slotSelectSnapshotDirectory();
++        // Access to the shared storage may have been given since the start
++        d->snapshotDirectory = RecorderConfig(true).snapshotDirectory();
++        d->ui->editDirectory->setText(d->snapshotDirectory);
++        if (d->snapshotDirectory.isEmpty()) slotSelectSnapshotDirectory();
+         if (d->snapshotDirectory.isEmpty()) {
+             d->ui->buttonRecordToggle->setChecked(false);
+             d->recordToggleAction->setChecked(false);
+diff --git a/plugins/python/plugin_importer/plugin_importer_extension.py b/plugins/python/plugin_importer/plugin_importer_extension.py
+index ee037f6..311ba51 100644
+--- a/plugins/python/plugin_importer/plugin_importer_extension.py
++++ b/plugins/python/plugin_importer/plugin_importer_extension.py
+@@ -35,6 +35,7 @@ class PluginImporterExtension(Extension):
+             i18n('Import Python Plugin from File...'),
+             'tools/scripts')
+         action.triggered.connect(self.import_plugin_from_file)
++        self.file_action = action
+         action = window.createAction(
+             'plugin_importer_web',
+             i18n('Import Python Plugin from Web...'),
+@@ -114,7 +115,10 @@ class PluginImporterExtension(Extension):
+                 self.do_import(zipfile)
+ 
+     def import_plugin_from_file(self):
+-        zipfile = FileDialog.getOpenFileName(
++        # Krita Studio's folder panel says which file, once
++        zipfile = self.file_action.property('studioFile')
++        self.file_action.setProperty('studioFile', None)
++        zipfile = zipfile or FileDialog.getOpenFileName(
+             self.parent.activeWindow().qwindow(),
+             i18n('Import Plugin'),
+             os.path.expanduser('~'),
+-- 
+2.43.0
+

@@ -1,4 +1,4 @@
-set(kritastudioexchange_SOURCES KisStudioExchange.cpp KisStudioAssignments.cpp)
+set(kritastudioexchange_SOURCES KisStudioExchange.cpp KisStudioAssignments.cpp KisStudioFolders.cpp)
 # Loaded by the touch interface (studiotouch), so nothing here links to QML
 qt_add_resources(kritastudioexchange_SOURCES studioexchange.qrc)
 kis_add_library(kritastudioexchange MODULE ${kritastudioexchange_SOURCES})
