@@ -4,9 +4,11 @@
 #include "StudioBridge.h"
 #include "StudioAnimation.h"
 #include "StudioBrushEditor.h"
+#include "StudioHelpers.h"
 #include "StudioInputMode.h"
 #include "StudioLayerModel.h"
 #include "StudioModels.h"
+#include "StudioPalettes.h"
 
 #include <QAction>
 #include <QDockWidget>
@@ -61,6 +63,9 @@ const OwnAction OWN[] = {
     {"studio:color", "Color", "color-drop"},
     {"studio:tools", "Tools", "sidebaricon"},
     {"studio:commands", "All commands", "hamburger_menu_dots"},
+    {"studio:guides", "Guides and symmetry", "krita_tool_assistant"},
+    {"studio:references", "References", "krita_tool_reference_images"},
+    {"studio:filters", "Filters", "filterMask"},
     {"studio:features", "Studio", "bookmarks"},
     {"studio:settings", "Interface", "configure"},
     {"studio:tooloptions", "Tool options", "view-list-details"},
@@ -99,6 +104,8 @@ StudioBridge::StudioBridge(KisViewManager *view, StudioInputMode *inputMode, QOb
     m_features = new StudioFeatureModel(view, this);
     m_animation = new StudioAnimation(view, this);
     m_brushEditor = new StudioBrushEditor(view, this);
+    m_helpers = new StudioHelpers(view, this);
+    m_palettes = new StudioPalettes(view, this);
 
     m_leftHanded = config().readEntry("leftHanded", false);
     m_animationStrip = config().readEntry("animationStrip", false);
@@ -134,7 +141,16 @@ KisViewManager *StudioBridge::view() const
 
 void StudioBridge::attachToView()
 {
+    // The time-lapse recorder is Krita's own; give it a place in the Studio panel.
+    const QStringList recorder {"recorder_record_toggle", "recorder_export"};
+    for (const QString &id : recorder) {
+        if (QAction *action = m_view->actionCollection()->action(id)) {
+            action->setProperty("studioTouchSection", i18n("Time-lapse"));
+            action->setProperty("studioTouchOrder", recorder.indexOf(id));
+        }
+    }
     m_features->rebuild();
+    m_helpers->attach();
     m_layers->attach();
     m_animation->attach();
     Q_EMIT viewAttached();
@@ -328,6 +344,8 @@ void StudioBridge::setPanel(const QString &panel)
         m_features->rebuild();
     } else if (panel == QLatin1String("tools")) {
         m_tools->rebuild();
+    } else if (panel == QLatin1String("color")) {
+        m_palettes->load();
     }
     m_layers->setLive(panel == QLatin1String("layers"));
     m_brushEditor->setLive(panel == QLatin1String("brush"));
@@ -423,6 +441,8 @@ QString StudioBridge::hardwareText() const
 }
 
 QObject *StudioBridge::layers() const { return m_layers; }
+QObject *StudioBridge::helpers() const { return m_helpers; }
+QObject *StudioBridge::palettes() const { return m_palettes; }
 QObject *StudioBridge::presets() const { return m_presets; }
 QObject *StudioBridge::tags() const { return m_tags; }
 QObject *StudioBridge::tools() const { return m_tools; }

@@ -5,8 +5,10 @@ import QtQuick 2.15
 import "."
 
 Item {
+    id: panel
     implicitWidth: root.width
-    implicitHeight: root.implicitHeight
+    // As if the field had its full height; it gives way when there is less room
+    implicitHeight: root.implicitHeight - field.height + 270
 
     Column {
         id: root
@@ -32,7 +34,8 @@ Item {
         Connections { target: studio; function onColorChanged() { if (!root.own) root.read(); } }
 
         Item {
-            width: root.width; height: 270
+            id: field
+            width: root.width; height: Math.max(130, 270 - Math.max(0, panel.implicitHeight - panel.height))
             Rectangle {
                 anchors.fill: parent; radius: 10
                 gradient: Gradient {
@@ -149,6 +152,85 @@ Item {
             spacing: 8
             TextButton { width: 166; text: "Swap with second"; onClicked: studio.trigger("toggle_fg_bg") }
             TextButton { width: 166; text: "Black and white"; onClicked: studio.trigger("reset_fg_bg") }
+        }
+
+        // One of Krita's palettes, or an own one
+        Column {
+            id: palette
+            width: root.width
+            spacing: 8
+            property bool choosing: false
+            readonly property var palettes: studio.palettes
+            Row {
+                spacing: 8
+                TextButton {
+                    width: root.width - 104
+                    text: palette.choosing ? "Choose a palette" : (palette.palettes.name === "" ? "Palettes" : palette.palettes.name)
+                    checked: palette.choosing
+                    onClicked: palette.choosing = !palette.choosing
+                }
+                TextButton {
+                    width: 96
+                    text: palette.choosing ? "New" : "Add color"
+                    onClicked: {
+                        if (palette.choosing) { palette.palettes.createPalette(); palette.choosing = false; }
+                        else palette.palettes.addColor();
+                    }
+                }
+            }
+            ListView {
+                visible: palette.choosing
+                width: parent.width; height: 168
+                clip: true
+                model: palette.choosing ? palette.palettes.names : []
+                delegate: Rectangle {
+                    width: root.width; height: 42; radius: 9
+                    readonly property bool current: index === palette.palettes.current
+                    color: current ? Theme.active : (choice.pressed ? Theme.pressed : "transparent")
+                    Text {
+                        anchors { fill: parent; leftMargin: 12; rightMargin: 12 }
+                        verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                        text: modelData; color: parent.current ? Theme.activeInk : Theme.ink; font.pixelSize: Theme.text + 1
+                    }
+                    MouseArea { id: choice; anchors.fill: parent; onClicked: { palette.palettes.current = index; palette.choosing = false; } }
+                }
+            }
+            GridView {
+                id: swatches
+                visible: !palette.choosing && count > 0
+                width: 8 * 42.5; height: Math.min(4, Math.ceil(count / 8)) * 43
+                cellWidth: 42.5; cellHeight: 43
+                clip: true
+                model: palette.palettes.colors
+                delegate: Item {
+                    width: swatches.cellWidth; height: swatches.cellHeight
+                    Rectangle {
+                        width: 37; height: 37; radius: 8; color: modelData
+                        border { width: 1; color: Theme.line }
+                        Text {
+                            // Held: the next tap takes it out of the palette
+                            visible: swatches.removing === index
+                            anchors.centerIn: parent
+                            text: "\u00d7"; font.pixelSize: 26
+                            color: modelData.hslLightness > 0.55 ? "#000000" : "#ffffff"
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: {
+                                if (swatches.removing === index) { swatches.removing = -1; palette.palettes.removeColor(index); }
+                                else { swatches.removing = -1; palette.palettes.pick(index); }
+                            }
+                            onPressAndHold: swatches.removing = index
+                        }
+                    }
+                }
+                property int removing: -1
+            }
+            Text {
+                visible: !palette.choosing && palette.palettes.name !== "" && swatches.count === 0
+                text: "Empty. Add the colors you paint with."
+                color: Theme.soft; font.pixelSize: Theme.small + 1
+            }
         }
     }
 }

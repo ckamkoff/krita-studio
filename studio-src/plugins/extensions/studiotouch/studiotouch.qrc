@@ -15,6 +15,10 @@
     <file>qml/PanelSlider.qml</file>
     <file>qml/BrushEditPanel.qml</file>
     <file>qml/RailSlider.qml</file>
+    <file>qml/NumberStepper.qml</file>
+    <file>qml/GuidesPanel.qml</file>
+    <file>qml/ReferencesPanel.qml</file>
+    <file>qml/FiltersPanel.qml</file>
     <file>qml/MenuPill.qml</file>
     <file>qml/ToolPill.qml</file>
     <file>qml/Rail.qml</file>

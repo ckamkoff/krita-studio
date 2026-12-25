@@ -11,16 +11,22 @@ Item {
     implicitHeight: header.height + 8 + Math.max(4, Math.min(8, list.count)) * 60 + 8 + footer.height
     property bool pickBlend: false
     property bool allModes: false
+    readonly property bool selecting: studio.layers.selecting
 
     Row {
         id: header
         anchors { left: parent.left; right: parent.right; top: parent.top }
         height: Theme.button
-        Text {
+        Item {
             width: parent.width - 5 * Theme.button
             height: parent.height
-            verticalAlignment: Text.AlignVCenter
-            text: "Layers"; color: Theme.ink; font.pixelSize: Theme.title
+            TextButton {
+                width: parent.width - 8
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.selecting ? "Done (" + studio.layers.selectedCount + ")" : "Select"
+                checked: root.selecting
+                onClicked: studio.layers.selecting = !root.selecting
+            }
         }
         IconButton { actionId: "add_new_paint_layer"; icon: "icon/list-add" }
         IconButton { actionId: "create_quick_group" }
@@ -39,23 +45,25 @@ Item {
         property int dragFrom: -1
         property int dropRow: -1       // the row it would land above
         property bool dropInto: false
+        property bool dragSelected: false
 
         delegate: Item {
             id: row
             width: list.width; height: 60
-            opacity: list.dragFrom === index ? 0.4 : 1
+            opacity: list.dragFrom === index || (list.dragFrom >= 0 && list.dragSelected && isSelected) ? 0.4 : 1
+            readonly property bool lit: root.selecting ? !!isSelected : !!isActive
             Rectangle {
                 anchors { fill: parent; topMargin: 2; bottomMargin: 2; leftMargin: depth * 18 }
                 radius: 10
-                color: isActive ? Theme.active : (rowArea.pressed ? Theme.pressed : Theme.raised)
+                color: row.lit ? Theme.active : (rowArea.pressed ? Theme.pressed : Theme.raised)
                 border.width: list.dropInto && list.dropRow === index ? 2 : 0
                 border.color: Theme.ink
 
                 MouseArea {
                     id: rowArea
                     anchors.fill: parent
-                    onClicked: studio.layers.activate(index)
-                    onPressAndHold: { studio.layers.activate(index); nameField.visible = true; nameField.text = name; nameField.forceActiveFocus(); nameField.selectAll(); }
+                    onClicked: root.selecting ? studio.layers.toggleSelected(index) : studio.layers.activate(index)
+                    onPressAndHold: { if (root.selecting) return; studio.layers.activate(index); nameField.visible = true; nameField.text = name; nameField.forceActiveFocus(); nameField.selectAll(); }
                 }
                 Rectangle {
                     id: paper
@@ -67,13 +75,21 @@ Item {
                         source: thumb
                         cache: false
                     }
+                    Rectangle {
+                        visible: root.selecting
+                        anchors { right: parent.right; bottom: parent.bottom; margins: 2 }
+                        width: 20; height: 20; radius: 10
+                        color: row.lit ? Theme.activeInk : "#80ffffff"
+                        border { width: 2; color: row.lit ? "#ffffff" : Theme.faint }
+                        Text { visible: row.lit; anchors.centerIn: parent; text: "\u2713"; color: "#ffffff"; font { pixelSize: 13; bold: true } }
+                    }
                 }
                 Column {
                     anchors { left: paper.right; leftMargin: 10; right: side.left; verticalCenter: parent.verticalCenter }
                     Text {
                         width: parent.width; text: name; elide: Text.ElideRight
                         visible: !nameField.visible
-                        color: isActive ? Theme.activeInk : Theme.ink
+                        color: row.lit ? Theme.activeInk : Theme.ink
                         opacity: shown ? 1 : 0.5
                         font.pixelSize: Theme.text + 1
                     }
@@ -81,7 +97,7 @@ Item {
                         id: nameField
                         visible: false
                         width: parent.width
-                        color: isActive ? Theme.activeInk : Theme.ink
+                        color: row.lit ? Theme.activeInk : Theme.ink
                         font.pixelSize: Theme.text + 1
                         selectByMouse: true
                         onAccepted: { studio.layers.rename(index, text); visible = false; }
@@ -90,7 +106,7 @@ Item {
                     Text {
                         visible: info !== ""
                         width: parent.width; text: info; elide: Text.ElideRight
-                        color: isActive ? "#505050" : Theme.soft; font.pixelSize: Theme.small
+                        color: row.lit ? "#505050" : Theme.soft; font.pixelSize: Theme.small
                     }
                 }
                 Row {
@@ -99,25 +115,25 @@ Item {
                     IconButton {
                         visible: isGroup; width: 36
                         icon: isCollapsed ? "icon/arrow-right" : "icon/arrow-down"
-                        checked: !!isActive
+                        checked: row.lit
                         onClicked: studio.layers.toggleCollapsed(index)
                     }
                     IconButton {
                         width: 42
                         icon: shown ? "icon/visible" : "icon/novisible"
-                        checked: !!isActive
+                        checked: row.lit
                         onClicked: studio.layers.toggleVisible(index)
                     }
                     Item {
                         width: 34; height: Theme.button
                         Column {
                             anchors.centerIn: parent; spacing: 4
-                            Repeater { model: 3; Rectangle { width: 16; height: 2; radius: 1; color: isActive ? "#606060" : Theme.faint } }
+                            Repeater { model: 3; Rectangle { width: 16; height: 2; radius: 1; color: row.lit ? "#606060" : Theme.faint } }
                         }
                         MouseArea {
                             anchors.fill: parent
                             preventStealing: true
-                            onPressed: { list.dragFrom = index; list.dropRow = index; }
+                            onPressed: { list.dragSelected = isSelected; list.dragFrom = index; list.dropRow = index; }
                             onPositionChanged: {
                                 var p = mapToItem(list.contentItem, mouse.x, mouse.y);
                                 var at = Math.max(0, Math.min(list.count, p.y / row.height));
@@ -188,7 +204,7 @@ Item {
         ValueSlider {
             id: opacitySlider
             width: parent.width
-            label: "Layer opacity"
+            label: studio.layers.selectedCount > 1 ? "Opacity of all " + studio.layers.selectedCount : "Layer opacity"
             property real pending: -1
             value: pending >= 0 ? pending : studio.layers.activeOpacity
             // One undo step per drag, not one per pixel.
@@ -211,7 +227,7 @@ Item {
         Row {
             width: parent.width
             spacing: 6
-            TextButton { width: (parent.width - 12) / 3; text: "Mask"; onClicked: studio.trigger("add_new_transparency_mask") }
+            TextButton { width: (parent.width - 12) / 3; text: root.selecting ? "Select all" : "Mask"; onClicked: root.selecting ? studio.layers.selectAll() : studio.trigger("add_new_transparency_mask") }
             TextButton { width: (parent.width - 12) / 3; text: "Clip group"; onClicked: studio.trigger("create_quick_clipping_group") }
             TextButton { width: (parent.width - 12) / 3; text: "More"; onClicked: { studio.openMenu("Layer"); } }
         }

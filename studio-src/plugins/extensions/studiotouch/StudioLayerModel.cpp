@@ -12,14 +12,18 @@
 #include <KoColorSpace.h>
 #include <KoCompositeOp.h>
 #include <KoCompositeOpRegistry.h>
+#include <commands/kis_node_compositeop_command.h>
+#include <commands/kis_node_opacity_command.h>
 #include <kis_canvas2.h>
 #include <kis_group_layer.h>
 #include <kis_image.h>
 #include <kis_layer_properties_icons.h>
+#include <kis_layer_utils.h>
 #include <kis_mask.h>
 #include <kis_node.h>
 #include <kis_node_manager.h>
 #include <kis_node_model.h>
+#include <kis_processing_applicator.h>
 #include <kis_shape_controller.h>
 
 namespace {
@@ -56,6 +60,12 @@ StudioLayerModel::StudioLayerModel(KisViewManager *view, QObject *parent)
     };
     connect(view->nodeManager(), &KisNodeManager::sigNodeActivated, this, activeMoved);
     connect(view->nodeManager(), &KisNodeManager::sigUiNeedChangeActiveNode, this, activeMoved);
+    connect(view->nodeManager(), &KisNodeManager::sigUiNeedChangeSelectedNodes, this, [this] {
+        if (m_selecting && !m_rows.isEmpty()) {
+            Q_EMIT dataChanged(index(0), index(m_rows.size() - 1), {SelectedRole});
+        }
+        Q_EMIT selectionChanged();
+    });
 }
 
 StudioLayerModel::~StudioLayerModel()
@@ -74,6 +84,8 @@ void StudioLayerModel::attach()
     m_source->setDummiesFacade(nullptr, nullptr, nullptr, nullptr, nullptr);
     m_selectionAdapter.reset();
     m_image = image;
+    m_selecting = false;
+    Q_EMIT selectionChanged();
 
     KisDocument *document = m_view ? m_view->document() : nullptr;
     KisShapeController *controller = document ? dynamic_cast<KisShapeController *>(document->shapeController()) : nullptr;
@@ -103,6 +115,10 @@ void StudioLayerModel::setLive(bool live)
     m_source->setIdleTaskManager(live && m_view && m_image ? m_view->idleTasksManager() : nullptr);
     if (live) {
         rebuild();
+    } else {
+        // Closing the panel ends selecting, so that later commands don't
+        // change layers nobody remembers having chosen.
+        setSelecting(false);
     }
 }
 
@@ -161,7 +177,8 @@ QHash<int, QByteArray> StudioLayerModel::roleNames() const
 {
     return {{NameRole, "name"}, {DepthRole, "depth"}, {VisibleRole, "shown"}, {LockedRole, "locked"},
             {GroupRole, "isGroup"}, {CollapsedRole, "isCollapsed"}, {ActiveRole, "isActive"},
-            {MaskRole, "isMask"}, {InfoRole, "info"}, {ThumbRole, "thumb"}};
+            {MaskRole, "isMask"}, {InfoRole, "info"}, {ThumbRole, "thumb"},
+            {SelectedRole, "isSelected"}};
 }
 
 QVariant StudioLayerModel::data(const QModelIndex &index, int role) const
@@ -185,6 +202,8 @@ QVariant StudioLayerModel::data(const QModelIndex &index, int role) const
         return node->collapsed();
     case ActiveRole:
         return node == activeNode();
+    case SelectedRole:
+        return isSelected(node);
     case MaskRole:
         return node->inherits("KisMask");
     case InfoRole: {
@@ -233,10 +252,22 @@ qreal StudioLayerModel::activeOpacity() const
 
 void StudioLayerModel::setActiveOpacity(qreal value)
 {
-    if (KisNodeSP node = activeNode()) {
-        m_view->nodeManager()->setNodeOpacity(node, qBound(0, qRound(value * 255.0), 255));
-        Q_EMIT activeChanged();
+    const KisNodeList nodes = targets();
+    const int opacity = qBound(0, qRound(value * 255.0), 255);
+    if (nodes.size() == 1) {
+        m_view->nodeManager()->setNodeOpacity(nodes.first(), opacity);
+    } else if (nodes.size() > 1) {
+        // One undo step for all of them
+        KisProcessingApplicator applicator(m_image, nullptr, KisProcessingApplicator::NONE, KisImageSignalVector(),
+                                           kundo2_i18n("Change Layer Opacity"));
+        for (KisNodeSP node : nodes) {
+            if (node->opacity() != opacity) {
+                applicator.applyCommand(new KisNodeOpacityCommand(node, opacity));
+            }
+        }
+        applicator.end();
     }
+    Q_EMIT activeChanged();
 }
 
 QString StudioLayerModel::activeBlendMode() const
@@ -267,6 +298,84 @@ bool StudioLayerModel::activeLocked() const
 {
     KisNodeSP node = activeNode();
     return node && node->userLocked();
+}
+
+// ------------------------------------------------- several layers at once
+
+KisNodeList StudioLayerModel::targets() const
+{
+    KisNodeSP active = activeNode();
+    if (!active) {
+        return KisNodeList();
+    }
+    const KisNodeList nodes = m_selecting ? m_view->nodeManager()->selectedNodes() : KisNodeList();
+    return nodes.isEmpty() ? KisNodeList{active} : nodes;
+}
+
+bool StudioLayerModel::isSelected(KisNodeSP node) const
+{
+    return m_selecting && targets().contains(node);
+}
+
+int StudioLayerModel::selectedCount() const
+{
+    return m_selecting ? targets().size() : 0;
+}
+
+void StudioLayerModel::setSelecting(bool on)
+{
+    if (m_selecting == on) {
+        return;
+    }
+    // Both start and end with just the layer that is painted on.
+    m_selecting = on;
+    if (KisNodeSP active = activeNode()) {
+        select({active});
+    }
+    if (!m_rows.isEmpty()) {
+        Q_EMIT dataChanged(index(0), index(m_rows.size() - 1), {SelectedRole});
+    }
+    Q_EMIT selectionChanged();
+}
+
+void StudioLayerModel::select(const KisNodeList &nodes)
+{
+    // Activating a layer makes Krita's layer docker select only that one, so
+    // it has to come before the selection.
+    if (!nodes.contains(activeNode())) {
+        m_view->nodeManager()->slotNonUiActivatedNode(nodes.last());
+    }
+    m_view->nodeManager()->slotSetSelectedNodes(nodes);
+}
+
+void StudioLayerModel::toggleSelected(int row)
+{
+    KisNodeSP node = nodeAt(row);
+    if (!node) {
+        return;
+    }
+    KisNodeList nodes = targets();
+    if (!nodes.contains(node)) {
+        nodes << node;
+    } else if (nodes.size() > 1) {
+        nodes.removeAll(node);
+    }
+    select(nodes);
+}
+
+void StudioLayerModel::selectAll()
+{
+    KisNodeList nodes;
+    for (int i = 0; i < m_rows.size(); ++i) {
+        // Without masks: they can't be moved or grouped together with layers.
+        KisNodeSP node = nodeAt(i);
+        if (node && !node->inherits("KisMask")) {
+            nodes << node;
+        }
+    }
+    if (!nodes.isEmpty()) {
+        select(nodes);
+    }
 }
 
 // ---------------------------------------------------------------- editing
@@ -306,44 +415,48 @@ void StudioLayerModel::rename(int row, const QString &name)
 void StudioLayerModel::moveAbove(int row, int target)
 {
     KisNodeSP node = nodeAt(row);
-    if (!node || row == target || !m_view->nodeManager()->canModifyLayer(node)) {
+    if (!node || row == target) {
         return;
     }
-
-    KisNodeSP parent;
-    KisNodeSP above; // the sibling that ends up directly below the moved layer
     if (target >= m_rows.size()) {
-        parent = m_image->root();
-    } else {
-        above = nodeAt(target);
-        parent = above ? above->parent() : nullptr;
-    }
-    // A group cannot go inside itself.
-    for (KisNodeSP p = parent; p; p = p->parent()) {
-        if (p == node) {
-            return;
-        }
-    }
-    if (parent && above != node && parent->allowAsChild(node)) {
-        m_view->nodeManager()->moveNodesDirect({node}, parent, above);
+        move(node, m_image->root(), nullptr);
+    } else if (KisNodeSP above = nodeAt(target)) { // ends up directly below the moved layer
+        move(node, above->parent(), above);
     }
 }
 
 void StudioLayerModel::moveInto(int row, int group)
 {
-    KisNodeSP node = nodeAt(row);
     KisNodeSP parent = nodeAt(group);
-    if (!node || !parent || node == parent || !m_view->nodeManager()->canModifyLayer(node)) {
+    if (parent) {
+        move(nodeAt(row), parent, parent->lastChild());
+    }
+}
+
+void StudioLayerModel::move(KisNodeSP grabbed, KisNodeSP parent, KisNodeSP above)
+{
+    if (!grabbed || !parent) {
         return;
     }
-    for (KisNodeSP p = parent; p; p = p->parent()) {
-        if (p == node) {
+    KisNodeList nodes = isSelected(grabbed) ? targets() : KisNodeList{grabbed};
+    // What is inside a selected group moves along with it anyway.
+    KisLayerUtils::filterMergeableNodes(nodes, true);
+
+    for (KisNodeSP node : qAsConst(nodes)) {
+        if (!m_view->nodeManager()->canModifyLayer(node) || !parent->allowAsChild(node)) {
             return;
         }
+        // A group cannot go inside itself.
+        for (KisNodeSP p = parent; p; p = p->parent()) {
+            if (p == node) {
+                return;
+            }
+        }
     }
-    if (parent->allowAsChild(node)) {
-        m_view->nodeManager()->moveNodesDirect({node}, parent, parent->lastChild());
+    while (above && nodes.contains(above)) {
+        above = above->prevSibling();
     }
+    m_view->nodeManager()->moveNodesDirect(nodes, parent, above);
 }
 
 QVariantList StudioLayerModel::blendModes(bool all) const
@@ -379,9 +492,24 @@ QVariantList StudioLayerModel::blendModes(bool all) const
 
 void StudioLayerModel::setBlendMode(const QString &id)
 {
-    KisNodeSP node = activeNode();
-    if (node && node->colorSpace() && node->colorSpace()->hasCompositeOp(id)) {
-        m_view->nodeManager()->setNodeCompositeOp(node, node->colorSpace()->compositeOp(id));
-        Q_EMIT activeChanged();
+    KisNodeList nodes = targets();
+    for (int i = nodes.size() - 1; i >= 0; --i) {
+        const KoColorSpace *space = nodes.at(i)->colorSpace();
+        if (!space || !space->hasCompositeOp(id)) {
+            nodes.removeAt(i);
+        }
     }
+    if (nodes.size() == 1) {
+        m_view->nodeManager()->setNodeCompositeOp(nodes.first(), nodes.first()->colorSpace()->compositeOp(id));
+    } else if (nodes.size() > 1) {
+        KisProcessingApplicator applicator(m_image, nullptr, KisProcessingApplicator::NONE, KisImageSignalVector(),
+                                           kundo2_i18n("Change Blending Mode"));
+        for (KisNodeSP node : qAsConst(nodes)) {
+            if (node->compositeOpId() != id) {
+                applicator.applyCommand(new KisNodeCompositeOpCommand(node, id));
+            }
+        }
+        applicator.end();
+    }
+    Q_EMIT activeChanged();
 }

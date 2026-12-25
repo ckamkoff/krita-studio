@@ -35,6 +35,9 @@ class StudioLayerModel : public QAbstractListModel
     Q_PROPERTY(bool activeAlphaLocked READ activeAlphaLocked NOTIFY activeChanged)
     Q_PROPERTY(bool activeClipped READ activeClipped NOTIFY activeChanged)
     Q_PROPERTY(bool activeLocked READ activeLocked NOTIFY activeChanged)
+    /// While this is on, tapping a layer adds it to the selection or takes it out.
+    Q_PROPERTY(bool selecting READ selecting WRITE setSelecting NOTIFY selectionChanged)
+    Q_PROPERTY(int selectedCount READ selectedCount NOTIFY selectionChanged)
 public:
     enum Roles {
         NameRole = Qt::UserRole + 1,
@@ -46,7 +49,8 @@ public:
         ActiveRole,
         MaskRole,
         InfoRole,
-        ThumbRole
+        ThumbRole,
+        SelectedRole
     };
 
     StudioLayerModel(KisViewManager *view, QObject *parent);
@@ -71,10 +75,17 @@ public:
     bool activeClipped() const;
     bool activeLocked() const;
 
+    bool selecting() const { return m_selecting; }
+    void setSelecting(bool on);
+    int selectedCount() const;
+
     Q_INVOKABLE void activate(int row);
+    Q_INVOKABLE void toggleSelected(int row);
+    Q_INVOKABLE void selectAll();
     Q_INVOKABLE void toggleVisible(int row);
     Q_INVOKABLE void toggleCollapsed(int row);
     Q_INVOKABLE void rename(int row, const QString &name);
+    // Moving a selected layer takes the other selected ones along.
     /// Put a layer directly above the layer now at "target"; row count = bottom.
     Q_INVOKABLE void moveAbove(int row, int target);
     Q_INVOKABLE void moveInto(int row, int group);
@@ -84,6 +95,7 @@ public:
 
 Q_SIGNALS:
     void activeChanged();
+    void selectionChanged();
 
 private:
     void scheduleRebuild();
@@ -91,6 +103,11 @@ private:
     void collect(const QModelIndex &parent, int depth);
     KisNodeSP nodeAt(int row) const;
     KisNodeSP activeNode() const;
+    /// The layers that a command works on: the selected ones, or the active one.
+    KisNodeList targets() const;
+    bool isSelected(KisNodeSP node) const;
+    void select(const KisNodeList &nodes);
+    void move(KisNodeSP grabbed, KisNodeSP parent, KisNodeSP above);
 
     struct Row {
         QPersistentModelIndex index;
@@ -105,6 +122,7 @@ private:
     QTimer m_rebuildTimer;
     int m_revision {0};
     bool m_live {false};
+    bool m_selecting {false};
 };
 
 #endif
