@@ -23,7 +23,7 @@ jobs:
       matrix:
         # run_id: the "Android arm64" run whose APK to test
         include:
-          - {name: tuned, run_id: "51786468620"}
+          - {name: tuned, run_id: "51790383586"}
           - {name: stock, run_id: "48457902100"}
     env:
       RUN_ID: ${{ matrix.run_id }}
@@ -84,7 +84,7 @@ jobs:
           adb shell am start -W -n "krita.studio/$activity"
           sleep 60; adb shell input tap 924 1555; sleep 5   # "OK" in the interface scale dialog
 
-          for how in pen input; do
+          for how in pen-40 pen-120 input; do
             adb shell am force-stop krita.studio; sleep 2
             adb shell am start -W -n "krita.studio/$activity"
             sleep 30
@@ -100,8 +100,7 @@ jobs:
             for y in 900 1050 1200; do
               case $how in
                 input) adb shell input stylus swipe 600 $y 1200 $((y + 60)) 700 ;;
-                pen) pen 400 600 $y 1200 $((y + 60)) 700 ;;
-                pen-no-hover) pen 0 600 $y 1200 $((y + 60)) 700 ;;
+                pen-*) pen "${how#pen-}" 600 $y 1200 $((y + 60)) 700 ;;   # hovers this many ms
               esac
               sleep 1
             done
