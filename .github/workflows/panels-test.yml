@@ -98,6 +98,21 @@ jobs:
           tap 1576 80; tap 1367 228; tap 1367 228    # two more layers
           tap 1191 228; tap 1400 472; shot 08-panel-layers
           tap 1191 228; tap 1576 80
+          tap 1672 80 5; shot 12-panel-studio
+          tap 1161 816 8                    # PNG
+          tap 1420 816 8                    # JPEG
+          tap 1678 816 8; shot 13-panel-exported      # Photoshop
+          tap 1420 990 15; shot 14-panel-added        # "Add these 2 files"
+          for i in 1 2 3 4; do adb shell input swipe 1400 1500 1400 700 800; sleep 1; done
+          sleep 2; shot 15-panel-studio-end
+          tap 1750 1475                     # "Record Timelapse"
+          shot 16-panel-timelapse
+          tap 1672 80
+          stroke 400 700 700 700; stroke 400 800 700 800; stroke 400 900 700 900
+          tap 1672 80; for i in 1 2 3 4; do adb shell input swipe 1400 1500 1400 700 800; sleep 1; done
+          tap 1420 1575 6; shot 17-timelapse-export     # "Export Timelapse"
+          adb shell input keyevent 111; sleep 3
+          shot 18-closed
           tap 1173 80; tap 1370 290 4; shot 09-strip
           tap 93 2741; stroke 500 1100 700 1200      # "New" and a drawing in it
           tap 93 2741; stroke 500 1000 700 1000
@@ -107,15 +122,6 @@ jobs:
           tap 903 2741; tap 300 2880 8; tap 1164 1903 40; shot 11d-after-gif
           tap 903 2741; tap 520 2880 8; tap 1164 1903 20; shot 11e-after-frames
           adb shell 'ls -lR "/sdcard/Krita Studio/exports"'
-          tap 1672 80 5; shot 12-panel-studio
-          tap 1161 816 8                    # PNG
-          tap 1420 816 8                    # JPEG
-          tap 1678 816 8; shot 13-panel-exported      # Photoshop
-          tap 1420 990 15; shot 14-panel-added        # "Add these 2 files"
-          for i in 1 2 3 4; do adb shell input swipe 1400 1500 1400 700 800; sleep 1; done
-          sleep 2; shot 15-panel-studio-end
-          tap 1420 1500                     # the last buttons are time-lapse
-          shot 16-panel-timelapse
 
       - name: Result
         if: always()

@@ -102,25 +102,26 @@ jobs:
           adb shell screencap -p /sdcard/Pictures/my-paper.png   # something to import later
           adb shell input tap 1672 80       # Studio panel: paper and QuickShape
           sleep 6; shot 07-studio-panel
-          adb shell input swipe 1150 1500 1150 1032 1500  # past "Folder and export"
+          adb shell input swipe 1150 1500 1150 1212 1500  # past "Folder and export"
           sleep 2; shot 07a-studio-panel-paper-section
-          adb shell input swipe 1700 802 1150 802 800    # the other papers
-          sleep 2; adb shell input swipe 1700 802 1150 802 800
+          adb shell input swipe 1700 1000 1150 1000 800    # the other papers
+          sleep 2; adb shell input swipe 1700 1000 1150 1000 800
           sleep 3; shot 07b-studio-panel-more-papers
-          adb shell input swipe 1150 802 1700 802 300
-          adb shell input swipe 1150 802 1700 802 300
-          sleep 3; adb shell input tap 1339 1040         # "Cartridge sketch"
+          adb shell input swipe 1150 1000 1700 1000 300
+          adb shell input swipe 1150 1000 1700 1000 300
+          sleep 3; adb shell input tap 1339 1220         # "Cartridge sketch"
           sleep 4; shot 07c-studio-panel-paper
-          adb shell input swipe 1366 1494 1700 1494 800  # "Grain size"
+          adb shell input swipe 1366 1605 1700 1605 800  # "Grain size"
           sleep 3; shot 07d-studio-panel-grain-size
-          adb shell input tap 1226 1254                  # "Import"
+          adb shell input tap 1226 1397                  # "Import"
           sleep 8; shot 07e-import
           adb shell dumpsys activity activities | grep -m3 -i resumed
           adb shell input tap 255 584                    # my-paper.png
           sleep 6; shot 07f-studio-panel-after-import
           adb shell input swipe 1400 1500 1400 700 1500  # the rest of the panel
           sleep 1; adb shell input swipe 1400 1500 1400 700 1500
-          sleep 3; adb shell input tap 1751 939          # "Give smooth brushes tooth too"
+          sleep 1; adb shell input swipe 1400 1500 1400 700 1500
+          sleep 3; adb shell input tap 1751 650          # "Give smooth brushes tooth too"
           sleep 2; shot 07g-studio-panel-end
           adb shell input tap 1672 80
           sleep 2; stroke 1350; sleep 3; shot 07h-stroke-on-paper
