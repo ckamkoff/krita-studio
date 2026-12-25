@@ -72,10 +72,11 @@ KisStudioPaperDocker::KisStudioPaperDocker()
     m_library = new QListWidget;
     m_library->setViewMode(QListView::IconMode);
     m_library->setIconSize(iconSize);
-    m_library->setGridSize(iconSize + QSize(14, 36));
+    m_library->setGridSize(iconSize + QSize(14, 46));
     m_library->setResizeMode(QListView::Adjust);
     m_library->setMovement(QListView::Static);
     m_library->setWordWrap(true);
+    m_library->setTextElideMode(Qt::ElideNone);
     m_library->setUniformItemSizes(true);
     m_library->setMinimumHeight(260);
     if (QScroller *scroller = KisKineticScroller::createPreconfiguredScroller(m_library)) {

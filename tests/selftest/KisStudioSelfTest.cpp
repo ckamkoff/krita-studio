@@ -137,6 +137,9 @@ private:
         viewManager()->mainWindow()->activateWindow();
         canvas()->canvasWidget()->setFocus();
         KoToolManager::instance()->switchToolRequested("KritaShape/KisToolBrush");
+        // Krita remembers tool and brush separately for mouse and pen: let it see the pen first
+        pen(QEvent::TabletMove, QPointF(5, 5), 0, Qt::NoButton);
+        wait(100);
         viewManager()->canvasResourceProvider()->slotSetFGColor(KoColor(QColor(30, 30, 40), cs));
         wait(200);
     }
@@ -178,7 +181,7 @@ private:
     {
         QEvent enter(QEvent::Enter);
         QApplication::sendEvent(canvas()->canvasWidget(), &enter);
-        // The pen hovers before it touches, which is when Krita picks its tool
+        // The pen hovers before it touches
         pen(QEvent::TabletMove, points.first(), 0, Qt::NoButton);
         wait(30);
         for (int i = 0; i < points.size(); i++) {
