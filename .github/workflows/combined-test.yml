@@ -102,7 +102,7 @@ jobs:
           adb shell screencap -p /sdcard/Pictures/my-paper.png   # something to import later
           adb shell input tap 1672 80       # Studio panel: paper and QuickShape
           sleep 6; shot 07-studio-panel
-          adb shell input swipe 1150 1500 1150 1212 1500  # past "Folder and export"
+          adb shell input swipe 1150 1500 1150 1032 1500  # past "Folder and export"
           sleep 2; shot 07a-studio-panel-paper-section
           adb shell input swipe 1700 802 1150 802 800    # the other papers
           sleep 2; adb shell input swipe 1700 802 1150 802 800

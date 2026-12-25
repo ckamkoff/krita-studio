@@ -87,6 +87,7 @@ jobs:
           tap 1173 80; shot 01-panel-tools
           tap 855 290; tap 1134 284         # guides: left and right
           tap 1600 563; shot 02-panel-guides    # perspective grid
+          tap 1750 971                      # strokes don't follow it
           tap 1173 80; tap 1173 80          # tools, closed
           stroke 400 1700 700 1900; shot 03-mirrored-stroke-and-guide
           tap 1173 80; tap 1026 290; shot 04-panel-references
@@ -101,7 +102,11 @@ jobs:
           tap 93 2741; stroke 500 1100 700 1200      # "New" and a drawing in it
           tap 93 2741; stroke 500 1000 700 1000
           tap 903 2741; shot 10-strip-export
-          tap 170 2880 30; shot 11-after-export
+          tap 136 2880 8; shot 11-export-dialog      # MP4
+          tap 1164 1903 6; shot 11b-exporting; sleep 40; shot 11c-after-export
+          tap 903 2741; tap 300 2880 8; tap 1164 1903 40; shot 11d-after-gif
+          tap 903 2741; tap 520 2880 8; tap 1164 1903 20; shot 11e-after-frames
+          adb shell 'ls -lR "/sdcard/Krita Studio/exports"'
           tap 1672 80 5; shot 12-panel-studio
           tap 1161 816 8                    # PNG
           tap 1420 816 8                    # JPEG
@@ -109,6 +114,8 @@ jobs:
           tap 1420 990 15; shot 14-panel-added        # "Add these 2 files"
           for i in 1 2 3 4; do adb shell input swipe 1400 1500 1400 700 800; sleep 1; done
           sleep 2; shot 15-panel-studio-end
+          tap 1420 1500                     # the last buttons are time-lapse
+          shot 16-panel-timelapse
 
       - name: Result
         if: always()
@@ -120,6 +127,8 @@ jobs:
           grep -iE "krita\.studio|StudioBridge|StudioTuning|performance hints" out/logcat.txt | grep -v "ActivityTaskManager\|ClipboardService" | tail -60 || true
           echo "== folder and settings"
           adb shell 'ls -R "/sdcard/Krita Studio"' || true
+          adb shell 'ls -l "/sdcard/Krita Studio/exports"' || true
+          grep -iE "encoder|muxer|MediaCodec" out/logcat.txt | grep -i "krita\| E " | tail -20 || true
           # small copies of the pictures, readable from the log
           for f in out/*.png; do
             case "$f" in
