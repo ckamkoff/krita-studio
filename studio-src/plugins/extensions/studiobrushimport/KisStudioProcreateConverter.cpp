@@ -9,6 +9,11 @@
  * https://github.com/sandyseacastle/brush-converters, which has this licence:
  *
  * SPDX-License-Identifier: MIT
+ *
+ * The scales of size, spacing and grain follow measurements against
+ * Procreate's own previews, published in the notes of
+ * https://github.com/laffan/carnet. The scale of the jitter comes from
+ * https://github.com/keimbio/Spectator (MIT).
  */
 #include "KisStudioProcreateConverter.h"
 
@@ -30,6 +35,8 @@
 #include <KisGlobalResourcesInterface.h>
 #include <KisResourceModel.h>
 #include <KisResourceTypes.h>
+#include <KoCompositeOpRegistry.h>
+#include <brushengine/KisPaintopSettingsIds.h>
 #include <brushengine/kis_paintop_registry.h>
 #include <brushengine/kis_paintop_settings.h>
 
@@ -37,8 +44,11 @@
 
 namespace
 {
-/// Pixels per 1.0 of Procreate's size limits. Not documented; close to its usual brush sizes.
-constexpr qreal SizeUnit = 100.0;
+/// Pixels per 1.0 of Procreate's size limits. Not documented, but measured.
+constexpr qreal SizeUnit = 530.0;
+constexpr qreal MaxSize = 1000.0;
+/// Closer dabs only cost speed
+constexpr qreal MinSpacing = 0.03;
 /// Bigger tips cost memory and speed on a tablet without looking better
 constexpr int MaxTipSide = 512;
 constexpr int MaxGrainSide = 1024;
@@ -137,10 +147,11 @@ Curve parseCurve(const QVariant &value)
     return curve.size() >= 2 ? curve : Curve {{0, 0}, {1, 1}};
 }
 
-/// An effect of strength \p amount: 0 leaves the value alone, 1 lets the curve take it down to zero
+/// An effect of strength \p amount: 0 leaves the value alone, 1 lets the curve take it down to
+/// zero, -1 turns the curve upside down
 Curve weakened(Curve curve, qreal amount)
 {
-    for (QPointF &p : curve) p.setY(1.0 - amount + amount * p.y());
+    for (QPointF &p : curve) p.setY(amount < 0 ? 1.0 + amount * p.y() : 1.0 - amount + amount * p.y());
     return curve;
 }
 
@@ -302,38 +313,45 @@ QImage preview(const QImage &tip, qreal spacing, qreal angle, bool followStroke,
     }
     return image.convertToFormat(QImage::Format_ARGB32);
 }
-}
 
-KisPaintOpPresetSP KisStudioProcreateConverter::import(const KisStudioProcreateBrush &brush, QStringList *notes,
-                                                       QString *errorMessage)
+struct Look {
+    QImage tip;
+    /// As Procreate has it, without Krita's limit
+    qreal size {1.0};
+    qreal spacing {0.1};
+    /// Degrees
+    qreal angle {0.0};
+    qreal hardness {1.0};
+    bool followStroke {false};
+};
+
+/// Everything about one tip except its grain
+bool applyTip(const KisStudioProcreateBrush &brush, KisPaintOpSettingsSP settings, Look *look, QStringList *notes,
+              QString *errorMessage)
 {
     auto value = [&brush](const char *key, qreal fallback) { return brush.number(key, fallback); };
     auto share = [&brush](const char *key, qreal fallback) { return qBound(0.0, brush.number(key, fallback), 1.0); };
     auto isSet = [&brush](const char *key) { return brush.number(key, 0) > 0.5; };
 
-    KisPaintOpPresetSP preset =
-        KisPaintOpRegistry::instance()->defaultPreset(KoID("paintbrush"), KisGlobalResourcesInterface::instance());
-    if (!preset) {
-        *errorMessage = i18n("Krita's pixel brush engine is missing.");
-        return KisPaintOpPresetSP();
-    }
-    KisPaintOpSettingsSP settings = preset->settings();
-    setDefaults(settings);
-
     // The sliders beside the canvas pick a value between the brush's limits
     const qreal minSize = value("minSize", 0), maxSize = value("maxSize", 1);
-    const qreal size = qBound(1.0, SizeUnit * (minSize + (maxSize - minSize) * share("paintSize", 0.5)), 1000.0);
+    look->size = SizeUnit * (minSize + (maxSize - minSize) * share("paintSize", 0.5));
+    const qreal size = qBound(1.0, look->size, MaxSize);
     const qreal minOpacity = share("minOpacity", 0), maxOpacity = share("maxOpacity", 1);
     const qreal opacity = minOpacity + (maxOpacity - minOpacity) * share("paintOpacity", 1);
-    const qreal spacing = qBound(0.03, value("plotSpacing", 0.1), 10.0);
-    const qreal angle = value("shapeAngle", 0) * 360;
+    // Kept as a power: 0.1 in the file is about a fifth of the tip's width
+    const qreal spacing = qBound(MinSpacing, std::pow(qMax(0.0, value("plotSpacing", 0.1)), 2.0 / 3.0), 10.0);
+    const qreal angle = qRadiansToDegrees(value("shapeAngle", 0));
     const bool azimuth = isSet("shapeAzimuth");
     const bool followStroke = !azimuth && share("shapeRotation", 0) >= 0.5;
     qreal roundness = qBound(0.01, value("shapeRoundness", 1), 1.0);
-    qreal hardness = 1.0;
+    qreal &hardness = look->hardness;
+    look->spacing = spacing;
+    look->angle = angle;
+    look->followStroke = followStroke;
 
     // ------------------------------------------------------------------ tip
-    QImage tip;
+    QImage &tip = look->tip;
     if (!brush.shape.isNull()) {
         tip = paintMask(brush.shape, isSet("shapeInverted"), MaxTipSide);
         if (isBlank(tip)) tip = QImage();
@@ -345,7 +363,7 @@ KisPaintOpPresetSP KisStudioProcreateConverter::import(const KisStudioProcreateB
         const KoResourceSP resource = addImage(ResourceType::Brushes, inverted, brush.name + " tip");
         if (!resource) {
             *errorMessage = i18n("The brush tip couldn't be saved.");
-            return KisPaintOpPresetSP();
+            return false;
         }
         settings->setProperty("brush_definition",
                               QString("<Brush type=\"png_brush\" filename=\"%1\" md5sum=\"%2\" scale=\"%3\" spacing=\"%4\" "
@@ -398,8 +416,8 @@ KisPaintOpPresetSP KisStudioProcreateConverter::import(const KisStudioProcreateB
     if (!sizeSensors.isEmpty()) setOption(settings, "Size", sizeSensors);
 
     QVector<Sensor> opacitySensors;
-    const qreal pressureOpacity = share("dynamicsPressureOpacity", 0);
-    if (pressureOpacity > 0.005) {
+    const qreal pressureOpacity = qBound(-1.0, value("dynamicsPressureOpacity", 0), 1.0);
+    if (qAbs(pressureOpacity) > 0.005) {
         opacitySensors << Sensor {
             "pressure", weakened(parseCurve(brush.values.value("dynamicsPressureOpacityCurve")), pressureOpacity), ""};
     }
@@ -412,7 +430,16 @@ KisPaintOpPresetSP KisStudioProcreateConverter::import(const KisStudioProcreateB
     if (taperOpacity > 0.01) opacitySensors << taper(taperOpacity);
     setOption(settings, "Opacity", opacitySensors, opacity);
     settings->setProperty("OpacityValue", opacity);
-    settings->setProperty("FlowValue", share("dynamicsGlazedFlow", 1));
+
+    // Pressure works on opacity and flow separately. Within a stroke both make each dab
+    // weaker in Krita, so it doesn't matter which is which.
+    QVector<Sensor> flowSensors;
+    const qreal pressureFlow = qBound(-1.0, value("dynamicsPressureOpacityTransfer", 0), 1.0);
+    if (qAbs(pressureFlow) > 0.005) {
+        const Curve curve = parseCurve(brush.values.value("dynamicsPressureTransferModulationCurve"));
+        flowSensors << Sensor {"pressure", weakened(curve, pressureFlow), ""};
+    }
+    setOption(settings, "Flow", flowSensors, share("dynamicsGlazedFlow", 1));
 
     // ------------------------------------------------- rotation and scatter
     QVector<Sensor> rotation;
@@ -429,13 +456,99 @@ KisPaintOpPresetSP KisStudioProcreateConverter::import(const KisStudioProcreateB
 
     const Curve full {{0, 1}, {1, 1}};
     if (roundness < 0.999) setOption(settings, "Ratio", {{"pressure", {{0, roundness}, {1, roundness}}, ""}});
-    const qreal jitter = qBound(0.0, value("plotJitter", 0), 5.0);
-    if (jitter > 0.001) setOption(settings, "Scatter", {{"pressure", full, ""}}, jitter);
+    auto distance = [](qreal stored) { return stored > 0 ? qMin(0.607 * std::pow(stored, 0.4545), 2.0) : 0.0; };
+    const qreal sideways = distance(value("plotJitter", 0));
+    // Older files have one value for both directions
+    const qreal along = distance(value("plotJitterLongitudinal", value("plotJitter", 0)));
+    if (qMax(sideways, along) > 0.01) {
+        setOption(settings, "Scatter", {{"pressure", full, ""}}, qMax(sideways, along));
+        settings->setProperty("Scattering/AxisX", along > 0.01);
+        settings->setProperty("Scattering/AxisY", sideways > 0.01);
+    }
     if (isSet("shapeFlipXJitter") || isSet("shapeFlipYJitter")) {
         setOption(settings, "Mirror", {{"fuzzy", {}, ""}});
         settings->setProperty("HorizontalMirrorEnabled", isSet("shapeFlipXJitter"));
         settings->setProperty("VerticalMirrorEnabled", isSet("shapeFlipYJitter"));
     }
+    return true;
+}
+
+/// How Krita can combine two tips the way \p mode, one of Procreate's blend modes, does. Empty when it can't.
+QString combineMode(int mode)
+{
+    switch (mode) {
+    case 1: return COMPOSITE_MULT;
+    case 3: return COMPOSITE_LINEAR_DODGE;
+    case 7: return COMPOSITE_SUBTRACT;
+    // The second tip cuts itself out of the first where that is solid
+    case 5:
+    case 6: return COMPOSITE_SUBTRACT;
+    case 8: return COMPOSITE_LINEAR_BURN;
+    case 9: return COMPOSITE_DODGE;
+    case 10: return COMPOSITE_BURN;
+    case 11:
+    case 12: return COMPOSITE_OVERLAY;
+    case 19:
+    case 34: return COMPOSITE_DARKEN;
+    case 20: return COMPOSITE_HARD_MIX_PHOTOSHOP;
+    default: return QString();
+    }
+}
+
+/// Krita's name for the second tip of a dual brush is masking brush
+bool applySecondTip(const KisStudioProcreateBrush &brush, const Look &first, KisPaintOpSettingsSP settings,
+                    QStringList *notes, QString *errorMessage)
+{
+    const int mode = qRound(brush.number("dualBlendModeExtended", brush.number("dualBlendMode", 0)));
+    const QString compositeOp = combineMode(mode);
+    if (compositeOp.isEmpty()) {
+        // Mostly "Normal", which lays both tips side by side; Krita's second tip only shapes the first
+        *notes << i18n("has a second tip that adds paint of its own, which Krita can't do; only the first is there");
+        return true;
+    }
+
+    KisPaintOpSettingsSP second =
+        KisPaintOpRegistry::instance()->createSettings(KoID("paintbrush"), KisGlobalResourcesInterface::instance());
+    if (!second) return true;
+    setDefaults(second);
+    KisStudioProcreateBrush tip = *brush.second;
+    tip.name = brush.name + " second";
+    // One slider sets both sizes
+    tip.values.insert("paintSize", brush.number("paintSize", 0.5));
+    Look look;
+    QStringList ignored;
+    if (!applyTip(tip, second, &look, &ignored, errorMessage)) return false;
+    if (!tip.grain.isNull()) *notes << i18n("the grain of its second tip is not carried over");
+
+    settings->setPrefixedProperties(KisPaintOpUtils::MaskingBrushPresetPrefix, second);
+    settings->setProperty(KisPaintOpUtils::MaskingBrushEnabledTag, true);
+    settings->setProperty(KisPaintOpUtils::MaskingBrushCompositeOpTag, compositeOp);
+    settings->setProperty(KisPaintOpUtils::MaskingBrushUseMasterSizeTag, true);
+    settings->setProperty(KisPaintOpUtils::MaskingBrushMasterSizeCoeffTag,
+                          qBound(0.01, look.size / qMax(0.5, first.size), 100.0));
+    return true;
+}
+}
+
+KisPaintOpPresetSP KisStudioProcreateConverter::import(const KisStudioProcreateBrush &brush, QStringList *notes,
+                                                       QString *errorMessage)
+{
+    auto value = [&brush](const char *key, qreal fallback) { return brush.number(key, fallback); };
+    auto share = [&brush](const char *key, qreal fallback) { return qBound(0.0, brush.number(key, fallback), 1.0); };
+    auto isSet = [&brush](const char *key) { return brush.number(key, 0) > 0.5; };
+
+    KisPaintOpPresetSP preset =
+        KisPaintOpRegistry::instance()->defaultPreset(KoID("paintbrush"), KisGlobalResourcesInterface::instance());
+    if (!preset) {
+        *errorMessage = i18n("Krita's pixel brush engine is missing.");
+        return KisPaintOpPresetSP();
+    }
+    KisPaintOpSettingsSP settings = preset->settings();
+    setDefaults(settings);
+
+    Look look;
+    if (!applyTip(brush, settings, &look, notes, errorMessage)) return KisPaintOpPresetSP();
+    if (brush.second && !applySecondTip(brush, look, settings, notes, errorMessage)) return KisPaintOpPresetSP();
 
     // ---------------------------------------------------------------- grain
     const qreal depth = share("grainDepth", 1);
@@ -444,9 +557,16 @@ KisPaintOpPresetSP KisStudioProcreateConverter::import(const KisStudioProcreateB
         const KoResourceSP pattern =
             addImage(ResourceType::Patterns, grain.convertToFormat(QImage::Format_RGB32), brush.name + " grain");
         if (pattern) {
-            const Grain look = compensateGrain(grain, depth, qBound(-1.0, value("textureBrightness", 0), 1.0),
-                                               qBound(-1.0, value("textureContrast", 0), 1.0), spacing);
-            const qreal scale = value("textureScale", 1) * brush.grain.width() / grain.width();
+            const Grain match = compensateGrain(grain, depth, qBound(-1.0, value("textureBrightness", 0), 1.0),
+                                               qBound(-1.0, value("textureContrast", 0), 1.0), look.spacing);
+            // A grain that lies on the paper keeps its pixels. One that moves with the brush is as
+            // wide whatever its pixels, and by default grows with the brush.
+            qreal width = value("textureScale", 1) * brush.grain.width() / M_SQRT2;
+            if (!isSet("textureApplication")) {
+                width = value("textureScale", 1) * 256 * M_SQRT2
+                    * std::pow(qBound(1.0, look.size, MaxSize) / 264, 1 - share("textureZoom", 0));
+            }
+            const qreal scale = width / grain.width();
             settings->setProperty("Texture/Pattern/Enabled", true);
             settings->setProperty("Texture/Pattern/PatternMD5Sum", pattern->md5Sum());
             settings->setProperty("Texture/Pattern/PatternMD5",
@@ -454,8 +574,8 @@ KisPaintOpPresetSP KisStudioProcreateConverter::import(const KisStudioProcreateB
             settings->setProperty("Texture/Pattern/PatternFileName", pattern->filename());
             settings->setProperty("Texture/Pattern/Name", pattern->name());
             settings->setProperty("Texture/Pattern/Scale", qBound(0.05, scale, 10.0));
-            settings->setProperty("Texture/Pattern/Brightness", look.brightness);
-            settings->setProperty("Texture/Pattern/Contrast", look.contrast);
+            settings->setProperty("Texture/Pattern/Brightness", match.brightness);
+            settings->setProperty("Texture/Pattern/Contrast", match.contrast);
             settings->setProperty("Texture/Pattern/NeutralPoint", 0.5);
             settings->setProperty("Texture/Pattern/CutoffPolicy", 0);
             settings->setProperty("Texture/Pattern/CutoffLeft", 0);
@@ -494,7 +614,7 @@ KisPaintOpPresetSP KisStudioProcreateConverter::import(const KisStudioProcreateB
     }
     preset->setName(name);
     preset->setFilename(fileName);
-    preset->setImage(preview(tip, spacing, angle, followStroke, hardness));
+    preset->setImage(preview(look.tip, look.spacing, look.angle, look.followStroke, look.hardness));
     preset->setValid(true);
     preset->setDirty(false);
     if (!model.addResource(preset)) {

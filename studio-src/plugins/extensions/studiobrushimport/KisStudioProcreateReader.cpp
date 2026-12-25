@@ -9,6 +9,7 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QImageReader>
+#include <QRegularExpression>
 #include <QtEndian>
 #include <QtNumeric>
 
@@ -275,6 +276,30 @@ QImage extractImage(QuaZip &zip, const QHash<QString, QString> &names, const QSt
     return QImage();
 }
 
+/**
+ * "Sub01", "Sub02" and so on. In a brush these hold the further tips of a
+ * dual brush. Some sets that were exported through the share sheet have their
+ * brushes in such folders instead, below one that only describes the set.
+ */
+bool isSubFolder(const QString &name)
+{
+    static const QRegularExpression pattern("^Sub\\d+$", QRegularExpression::CaseInsensitiveOption);
+    return pattern.match(name).hasMatch();
+}
+
+KisStudioProcreateBrush readBrush(QuaZip &zip, const QHash<QString, QString> &names, const QString &archive)
+{
+    KisStudioProcreateBrush brush;
+    brush.values = Archive(KisStudioProcreateReader::parsePropertyList(extract(zip, archive)).toMap()).brush();
+    if (brush.values.isEmpty()) return brush;
+
+    const QString folder = archive.left(archive.size() - int(strlen("Brush.archive")));
+    brush.name = brush.values.value("name").toString().simplified();
+    brush.shape = extractImage(zip, names, folder + "Shape");
+    brush.grain = extractImage(zip, names, folder + "Grain");
+    return brush;
+}
+
 QVector<KisStudioProcreateBrush> readArchive(QIODevice *device, const QString &fileName, QString *setName,
                                              QString *errorMessage, bool nested)
 {
@@ -317,18 +342,29 @@ QVector<KisStudioProcreateBrush> readArchive(QIODevice *device, const QString &f
         });
     }
 
+    // Brushes before the tips that belong to them
+    std::stable_partition(archives.begin(), archives.end(),
+                          [](const QString &path) { return !isSubFolder(path.section('/', -2, -2)); });
+
+    QHash<QString, int> brushOfFolder;
     for (const QString &archive : qAsConst(archives)) {
         if (result.size() >= MaxBrushes) break;
-        const QVariantMap root = KisStudioProcreateReader::parsePropertyList(extract(zip, archive)).toMap();
-        KisStudioProcreateBrush brush;
-        brush.values = Archive(root).brush();
-        if (brush.values.isEmpty()) continue;
+        const QString folder = archive.section('/', 0, -2);
 
-        const QString folder = archive.left(archive.size() - int(strlen("Brush.archive")));
-        brush.name = brush.values.value("name").toString().simplified();
+        const bool sub = isSubFolder(folder.section('/', -1));
+        const int owner = sub ? brushOfFolder.value(folder.section('/', 0, -2), -1) : -1;
+        // Krita knows two tips, more than two haven't been seen
+        if (owner >= 0 && result[owner].second) continue;
+
+        KisStudioProcreateBrush brush = readBrush(zip, names, archive);
+        // What only describes a set has none of a brush's settings
+        if (!brush.values.contains("plotSpacing") && !brush.values.contains("maxSize") && brush.shape.isNull()) continue;
+        if (owner >= 0) {
+            result[owner].second = QSharedPointer<KisStudioProcreateBrush>::create(brush);
+            continue;
+        }
         if (brush.name.isEmpty()) brush.name = QFileInfo(fileName).completeBaseName();
-        brush.shape = extractImage(zip, names, folder + "Shape");
-        brush.grain = extractImage(zip, names, folder + "Grain");
+        brushOfFolder.insert(folder, result.size());
         result << brush;
     }
 

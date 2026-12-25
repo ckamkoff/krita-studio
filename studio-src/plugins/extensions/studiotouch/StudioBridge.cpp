@@ -28,6 +28,8 @@
 #include <KoColor.h>
 #include <KoToolManager.h>
 #include <kis_canvas2.h>
+#include <kis_config.h>
+#include <kis_config_notifier.h>
 #include <kis_canvas_resource_provider.h>
 #include <kis_image_config.h>
 #include <kis_coordinates_converter.h>
@@ -108,6 +110,7 @@ StudioBridge::StudioBridge(KisViewManager *view, StudioInputMode *inputMode, QOb
     connect(resources, &KisCanvasResourceProvider::sigBGColorChanged, this, &StudioBridge::colorChanged);
     connect(KoToolManager::instance(), &KoToolManager::changedTool, this, &StudioBridge::toolChanged);
     connect(inputMode, &StudioInputMode::changed, this, &StudioBridge::settingsChanged);
+    connect(KisConfigNotifier::instance(), &KisConfigNotifier::touchPaintingChanged, this, &StudioBridge::settingsChanged);
 }
 
 StudioBridge::~StudioBridge()
@@ -394,6 +397,20 @@ bool StudioBridge::autoSwitch() const
 void StudioBridge::setAutoSwitch(bool on)
 {
     m_inputMode->setAutoSwitch(on);
+}
+
+bool StudioBridge::penOnly() const
+{
+    return KisConfig(true).touchPainting() == KisConfig::TOUCH_PAINTING_DISABLED;
+}
+
+void StudioBridge::setPenOnly(bool on)
+{
+    if (penOnly() == on) {
+        return;
+    }
+    // Also emits touchPaintingChanged()
+    KisConfig(false).setTouchPainting(on ? KisConfig::TOUCH_PAINTING_DISABLED : KisConfig::TOUCH_PAINTING_ENABLED);
 }
 
 QString StudioBridge::hardwareText() const

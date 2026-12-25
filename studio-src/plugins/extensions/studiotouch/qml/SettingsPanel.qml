@@ -22,6 +22,13 @@ Item {
         }
         ToggleRow {
             width: parent.width
+            label: "Only the pen paints"
+            detail: "Fingers move, zoom and turn the canvas. Turn off to paint with a finger too."
+            checked: studio.penOnly
+            onToggled: studio.penOnly = !studio.penOnly
+        }
+        ToggleRow {
+            width: parent.width
             label: "Switch automatically"
             detail: "Desktop interface with a keyboard, mouse, DeX or external display. " + studio.hardwareText + "."
             checked: studio.autoSwitch

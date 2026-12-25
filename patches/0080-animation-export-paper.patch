@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Krita Studio <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 18:40:00 +0000
+Subject: [PATCH] Animation export: take the paper along
+
+Frames are saved from an image of their own that didn't know about the paper.
+---
+ libs/ui/KisAsyncAnimationFramesSavingRenderer.cpp | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/libs/ui/KisAsyncAnimationFramesSavingRenderer.cpp b/libs/ui/KisAsyncAnimationFramesSavingRenderer.cpp
+index c95d42a..e026823 100644
+--- a/libs/ui/KisAsyncAnimationFramesSavingRenderer.cpp
++++ b/libs/ui/KisAsyncAnimationFramesSavingRenderer.cpp
+@@ -41,6 +41,10 @@ struct KisAsyncAnimationFramesSavingRenderer::Private
+                                               QString());
+ 
+         savingImage->setResolution(image->xRes(), image->yRes());
++        // Krita Studio: the paper of the picture, for exports that show it
++        if (KisAnnotationSP paper = image->annotation(QStringLiteral("krita_studio_paper"))) {
++            savingImage->addAnnotation(paper->clone());
++        }
+         savingDoc->setCurrentImage(savingImage);
+ 
+         KisPaintLayer* paintLayer = new KisPaintLayer(savingImage, "paint device", 255);
+-- 
+2.43.0
+

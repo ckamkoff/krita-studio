@@ -44,7 +44,12 @@ def png(image):
     return data.getvalue()
 
 
-BASE = dict(minSize=0.01, maxSize=0.6, paintSize=0.6, minOpacity=0.0, maxOpacity=1.0, paintOpacity=1.0, plotSpacing=0.08,
+def spacing(share_of_tip):
+    """Procreate keeps spacing as a power"""
+    return share_of_tip ** 1.5
+
+
+BASE = dict(minSize=0.002, maxSize=0.12, paintSize=0.6, minOpacity=0.0, maxOpacity=1.0, paintOpacity=1.0, plotSpacing=spacing(0.08),
             plotJitter=0.0, shapeAngle=0.0, shapeRotation=0.0, shapeRandomise=False, shapeScatter=0.0, shapeInverted=False,
             shapeRoundness=1.0, dynamicsPressureSize=0.0, dynamicsPressureOpacity=0.0, dynamicsSpeedSize=0.0,
             dynamicsGlazedFlow=1.0, textureScale=0.4, textureInverted=False, textureMovement=1.0, grainDepth=1.0,
@@ -67,10 +72,10 @@ def main(folder):
         draw.ellipse((x - s, y - s, x + s, y + s), fill=rng.randint(90, 255))
 
     brushes = [
-        ("Leaf Trail", dict(BASE, plotSpacing=0.7, shapeRotation=1.0, dynamicsPressureSize=0.5), leaf, None, ()),
-        ("Grainy Chalk", dict(BASE, shapeRandomise=True, shapeScatter=1.0, plotSpacing=0.12), disc, speckle,
+        ("Leaf Trail", dict(BASE, plotSpacing=spacing(0.7), shapeAngle=math.pi / 2, shapeRotation=1.0, dynamicsPressureSize=0.5), leaf, None, ()),
+        ("Grainy Chalk", dict(BASE, shapeRandomise=True, shapeScatter=1.0, plotSpacing=spacing(0.12)), disc, speckle,
          [("dynamicsPressureOpacityCurve", [(0, 0), (0.5, 0.8), (1, 1)])]),
-        ("Pocket Liner", dict(BASE, maxSize=0.2, dynamicsPressureSize=1.0, grainDepth=0.0, bundledShapePath="Hard-Round.png",
+        ("Pocket Liner", dict(BASE, maxSize=0.04, dynamicsPressureSize=1.0, grainDepth=0.0, bundledShapePath="Hard-Round.png",
                               dynamicsMix=0.4), None, None,
          [("dynamicsPressureSizeCurve", [(0, 0), (0.3, 0.6), (1, 1)])]),
     ]
@@ -85,6 +90,20 @@ def main(folder):
                 out.writestr(f"AAA-{i}/Shape.png", png(shape))
             if grain:
                 out.writestr(f"AAA-{i}/Grain.png", png(grain))
+    # A dual brush: the second tip and its settings are in a folder inside the first's
+    with zipfile.ZipFile(folder / "dual.brush", "w") as out:
+        out.writestr("Brush.archive", archive(dict(BASE, name="Twin", plotSpacing=spacing(0.1), dualBlendMode=1)))
+        out.writestr("Shape.png", png(leaf))
+        out.writestr("Sub01/Brush.archive", archive(dict(BASE, name="Twin inside", maxSize=0.06, plotSpacing=spacing(1.2),
+                                                         plotJitter=1.0)))
+        out.writestr("Sub01/Shape.png", png(disc))
+    # As shared from Procreate at times: a folder that only describes the set, and brushes in folders named the same way
+    with zipfile.ZipFile(folder / "shared.brushset", "w") as out:
+        out.writestr("brushset.plist", plistlib.dumps({"name": "Shared", "brushes": ["BBB"]}, fmt=plistlib.FMT_BINARY))
+        out.writestr("BBB/Brush.archive", archive(dict(name="Shared")))
+        for i, name in enumerate(("Shared One", "Shared Two"), 1):
+            out.writestr(f"BBB/Sub{i:02}/Brush.archive", archive(dict(BASE, name=name)))
+            out.writestr(f"BBB/Sub{i:02}/Shape.png", png(leaf))
     good = archive(dict(BASE, name="Größe & <Ünicode>"))
     with zipfile.ZipFile(folder / "single.brush", "w") as out:
         out.writestr("Brush.archive", good)

@@ -52,6 +52,7 @@ class StudioBridge : public QObject
     // Settings
     Q_PROPERTY(bool leftHanded READ leftHanded WRITE setLeftHanded NOTIFY settingsChanged)
     Q_PROPERTY(bool autoSwitch READ autoSwitch WRITE setAutoSwitch NOTIFY settingsChanged)
+    Q_PROPERTY(bool penOnly READ penOnly WRITE setPenOnly NOTIFY settingsChanged)
     Q_PROPERTY(QString hardwareText READ hardwareText NOTIFY settingsChanged)
     Q_PROPERTY(qreal maxBrushSize READ maxBrushSize CONSTANT)
     // Models
@@ -105,6 +106,9 @@ public:
     void setLeftHanded(bool on);
     bool autoSwitch() const;
     void setAutoSwitch(bool on);
+    /// Fingers move the canvas but never paint
+    bool penOnly() const;
+    void setPenOnly(bool on);
     QString hardwareText() const;
 
     QObject *layers() const;

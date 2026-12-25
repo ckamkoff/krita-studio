@@ -44,6 +44,8 @@
 #include <KoZoomMode.h>
 #include <brushengine/kis_paintop_preset.h>
 #include <brushengine/kis_paintop_settings.h>
+#include <animation/KisAnimationRender.h>
+#include <animation/KisAnimationRenderingOptions.h>
 #include <kis_annotation.h>
 #include <kis_canvas2.h>
 #include <kis_canvas_decoration.h>
@@ -592,6 +594,22 @@ private:
         exportPng("with.png");
         const qreal g = grip(QImage(m_out + "/with.png"), p, QRect(0, 0, 400, 300));
         check(g < -0.3, QString("paper shows in exports when asked: valleys are darker -> %1").arg(g, 0, 'f', 2));
+
+        KisAnimationRenderingOptions frames;
+        frames.directory = m_out;
+        frames.basename = "frame";
+        frames.frameMimeType = "image/png";
+        frames.firstFrame = 0;
+        frames.lastFrame = 1;
+        frames.width = 400;
+        frames.height = 300;
+        frames.shouldEncodeVideo = false;
+        frames.frameExportConfig = new KisPropertiesConfiguration();
+        check(KisAnimationRender::render(document, viewManager(), frames), "export frames");
+        const QImage frame(m_out + "/frame0000.png");
+        const qreal inFrame = frame.isNull() ? 0 : grip(frame, p, QRect(0, 0, 400, 300));
+        check(inFrame < -0.3, QString("and in the frames of an animation -> %1").arg(inFrame, 0, 'f', 2));
+
         check(document->exportDocumentSync(m_out + "/paper.kra", "application/x-krita"), "save kra");
 
         KisDocument *loaded = KisPart::instance()->createDocument();
@@ -805,6 +823,8 @@ const QImage lineImage = picture();
             return summary;
         };
         check(import({"Test Set.brushset", "single.brush"}).contains("Added 4 brushes"), "brushes are imported");
+        check(import({"dual.brush"}).contains("Added 1 brush."), "a dual brush is one brush");
+        check(import({"shared.brushset"}).contains("Added 2 brushes"), "a shared set gives its brushes, not itself");
         const QStringList damaged = folder.entryList({"damaged-*", "notzip*"});
         import(damaged);
         check(true, QString("%1 damaged files do no harm").arg(damaged.size()));
@@ -827,6 +847,43 @@ const QImage lineImage = picture();
             y += 145;
         }
         picture().save(m_out + "/brushes-imported.png");
+
+        auto settings = [](const QString &name) {
+            const QVector<KoResourceSP> found = KisResourceModel(ResourceType::PaintOpPresets).resourcesForName(name);
+            return found.isEmpty() ? KisPaintOpPresetSP() : found.first().dynamicCast<KisPaintOpPreset>();
+        };
+        if (KisPaintOpPresetSP leaf = settings("Leaf Trail")) {
+            const QString tip = leaf->settings()->getString("brush_definition");
+            check(tip.contains("spacing=\"0.7\""), "spacing is what Procreate shows: " + tip);
+            check(tip.contains("angle=\"1.5708\""), "the tip's angle is a quarter turn");
+            const qreal size = leaf->settings()->paintOpSize();
+            check(qAbs(size - 530 * (0.002 + 0.118 * 0.6)) < 1.5, QString("size: %1 px").arg(size, 0, 'f', 1));
+        }
+        KisPaintOpPresetSP twin = settings("Twin");
+        check(twin && twin->settings()->hasMaskingSettings(), "a dual brush has its second tip");
+        if (twin) {
+            newDocument(900, 320);
+            KisPaintOpPresetSP single = twin->clone().dynamicCast<KisPaintOpPreset>();
+            single->settings()->setProperty("MaskingBrush/Enabled", false);
+            auto ink = [this](const QRect &area) {
+                qreal sum = 0;
+                const QImage img = picture();
+                for (int y = area.top(); y <= area.bottom(); y++) {
+                    for (int x = area.left(); x <= area.right(); x++) sum += 255 - qGray(img.pixel(x, y));
+                }
+                return sum;
+            };
+            viewManager()->canvasResourceProvider()->setPaintOpPreset(single);
+            wait(200);
+            stroke(along({{60, 80}, {840, 80}}), [](qreal) { return 0.8; });
+            viewManager()->canvasResourceProvider()->setPaintOpPreset(twin);
+            wait(200);
+            stroke(along({{60, 240}, {840, 240}}), [](qreal) { return 0.8; });
+            picture().save(m_out + "/brush-dual.png");
+            const qreal one = ink(QRect(0, 0, 900, 160)), both = ink(QRect(0, 160, 900, 160));
+            check(both > 0.02 * one && both < 0.8 * one,
+                  QString("the second tip shapes the first: %1% of the ink").arg(100 * both / one, 0, 'f', 0));
+        }
     }
 
 private:
