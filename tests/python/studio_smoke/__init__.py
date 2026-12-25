@@ -32,10 +32,26 @@ OUT = os.environ.get("STUDIO_SMOKE_OUT") or os.path.join(KI.getAppDataLocation()
 STEP_TIMEOUT = float(os.environ.get("STUDIO_SMOKE_TIMEOUT", "60"))
 ANDROID = hasattr(sys, "getandroidapilevel")
 if ANDROID:
-    # Android draws message boxes and file pickers itself, outside Krita, where
-    # these tests cannot press buttons. One test shows such a box on purpose;
-    # the others use Krita's own dialogs.
-    QApplication.setAttribute(Qt.AA_DontUseNativeDialogs)
+    # Android draws message boxes itself, outside Krita, where these tests cannot
+    # see them or press their buttons. So remember which box is open, and ask
+    # run_smoke_test.sh to press the real button.
+    BOXES = []
+
+    def _watch(name, static):
+        original = getattr(QMessageBox, name)
+
+        def opened(*args, **kwargs):
+            BOXES.append(args[2] if static else args[0].text())
+            try:
+                return original(*args, **kwargs)
+            finally:
+                BOXES.pop()
+        setattr(QMessageBox, name, staticmethod(opened) if static else opened)
+
+    for _n in ("exec", "exec_"):
+        _watch(_n, False)
+    for _n in ("information", "question", "warning", "critical"):
+        _watch(_n, True)
 TESTS = []        # (plugin, title, generator function)
 W, H = 320, 240
 
@@ -85,9 +101,26 @@ def dialog(title, kind=QDialog):
 
 
 def message_box():
+    """The text of the open message box, or None."""
+    if ANDROID:
+        return BOXES[-1] if BOXES else None
     for w in top_windows(QMessageBox):
-        return w
+        return w.text()
     return None
+
+
+def press(label, name=None):
+    """Press a button of the open message box; use with yield from."""
+    if ANDROID:
+        yield 1        # the box fades in
+        say("NATIVE BOX", label)
+    else:
+        box = top_windows(QMessageBox)[0]
+        if name:
+            shot(box, name)
+        later(button(box, text=label).click)
+    yield lambda: message_box() is None
+    yield 0.2
 
 
 def button(parent, role=None, text=None):
@@ -224,18 +257,11 @@ def t_native_box():
     if not ANDROID:
         raise Skip("Android only")
     answers = []
-
-    def ask():
-        QApplication.setAttribute(Qt.AA_DontUseNativeDialogs, False)
-        try:
-            answers.append(QMessageBox.information(
-                KI.activeWindow().qwindow(), "Studio test", "Native message box"))
-        finally:
-            QApplication.setAttribute(Qt.AA_DontUseNativeDialogs)
-    later(ask)
-    yield 2
-    say("NATIVE BOX")          # run_smoke_test.sh takes a picture and presses OK
-    yield lambda: bool(answers)
+    later(lambda: answers.append(QMessageBox.question(
+        KI.activeWindow().qwindow(), "Studio test", "Native message box")))
+    yield message_box
+    yield from press("Yes")
+    check(answers == [QMessageBox.Yes], "answer was %r" % answers)
 
 
 # --- Krita's own plugins
@@ -266,10 +292,9 @@ def pick_in_list(dlg):
 def ok_and_dismiss(dlg, expect):
     ok(dlg)
     yield message_box
-    text = message_box().text()
-    message_box().accept()
+    text = message_box()
+    yield from press("OK")
     check(expect in text.lower(), "unexpected message: %s" % text)
-    yield 0.2
 
 
 @test("colorspace", "Color Space: convert to 16-bit CMYK")
@@ -560,8 +585,7 @@ def t_starter():
     shot(ext.ui, "krita_script_starter")
     later(ext.ui.create_button.clicked.emit)
     yield message_box
-    message_box().accept()
-    yield 0.2
+    yield from press("OK")
     made = files_below(target, ".py")
     ext.target_directory = real
     ext.ui.close()
@@ -587,10 +611,8 @@ def t_importer():
     ext = extension("PluginImporterExtension")
     later(ext.do_import, z)
     yield message_box
-    check("Smoke import" in message_box().text(), message_box().text())
-    shot(message_box(), "plugin_importer")
-    later(message_box().button(QMessageBox.No).click)
-    yield 0.3
+    check("Smoke import" in message_box(), message_box())
+    yield from press("No", "plugin_importer")
     where = os.path.join(KI.getAppDataLocation(), "pykrita")
     check(os.path.exists(os.path.join(where, name, "__init__.py")), "nothing installed in %s" % where)
     check(where in sys.path, "%s is not where Krita looks for plugins" % where)
@@ -970,6 +992,15 @@ class StudioSmoke(Extension):
         if w is None or not w.qwindow().isVisible():
             QTimer.singleShot(1000, self.begin)
             return
+        if ANDROID:
+            # Wait until run_smoke_test.sh has closed Android's start-up dialogs.
+            go = OUT + "-go"
+            if not hasattr(self, "asked"):
+                self.asked = True
+                say("READY", go)
+            if not os.path.exists(go):
+                QTimer.singleShot(1000, self.begin)
+                return
         self.runner.start()
 
 

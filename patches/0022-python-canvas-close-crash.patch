@@ -1,7 +1,8 @@
-From 6e4a9d86f8648ad12dad637c7762460dd709bbc4 Mon Sep 17 00:00:00 2001
+From f9f01515c7f39ed5a7baabe55398ecd3b8fc727a Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 12:03:03 +0000
-Subject: [PATCH] Python API: do not run the event loop while a view is closing
+Subject: [PATCH] Python API: do not run the event loop while a view is
+ closing
 
 Document.activeNode() delivers all waiting events first. A Python docker that
 calls it from canvasChanged(None), as Pigment.O does, ran them from inside the
