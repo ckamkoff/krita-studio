@@ -121,9 +121,8 @@ jobs:
           tap 903 2741; shot 10-strip-export
           tap 300 2880 8; shot 11-gif-dialog
           tap 1168 1737 1; shot 11b-saving-gif; sleep 25; shot 11b2-after-gif
-          tap 924 1589                               # "OK" if it was refused
           tap 903 2741; tap 520 2880 8; shot 11c-frames-dialog
-          adb shell input keyevent 66; sleep 2; shot 11d-saving-frames; sleep 15; shot 11d2-after-frames
+          tap 1168 1740 1; shot 11d-saving-frames; sleep 15; shot 11d2-after-frames
           # MP4 can't be tried here: this Android has no buffers for its encoder
           # ("GraphicBufferAllocator: Failed to allocate ... format 35")
           adb shell 'ls -lR "/sdcard/Krita Studio/exports"'
