@@ -11,3 +11,11 @@ builds and is not in `studio-src/`, so it never gets into the APK.
 
 Pictures and `result.txt` end up in the folder; Krita exits with 0 when every
 check passed.
+
+The test `touch` presses the paper and QuickShape panels of the touch
+interface. It only runs when asked for, needs `studiotouch` (on `integration`)
+in the same build, and a screen as large as the tablet's:
+
+    STUDIO_TOUCH=1 QT_SCALE_FACTOR=2 KRITA_STUDIO_SELFTEST=/tmp/out \
+      KRITA_STUDIO_SELFTEST_ONLY=touch KRITA_STUDIO_SELFTEST_BRUSHES=<folder of make_brushes.py> \
+      xvfb-run -s "-screen 0 2960x1848x24" krita --nosplash

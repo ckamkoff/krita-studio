@@ -15,6 +15,10 @@
 #include <klocalizedstring.h>
 
 #include <KoResourcePaths.h>
+#include <kis_image.h>
+
+#include "KisStudioNotifier.h"
+#include "KisStudioPaper.h"
 
 #include <algorithm>
 #include <cmath>
@@ -232,10 +236,51 @@ QString KisStudioPaperLibrary::import(const QString &sourceFile, QString *errorM
         *errorMessage = i18n("The paper couldn't be saved in the library.");
         return QString();
     }
+    Q_EMIT KisStudioNotifier::instance()->sigPaperLibraryChanged();
     return target;
 }
 
 bool KisStudioPaperLibrary::remove(const Entry &entry)
 {
-    return entry.isImported && QFile::remove(entry.fileName);
+    if (!entry.isImported || !QFile::remove(entry.fileName)) return false;
+    Q_EMIT KisStudioNotifier::instance()->sigPaperLibraryChanged();
+    return true;
+}
+
+void KisStudioPaperLibrary::use(KisImageSP image, const Entry &entry)
+{
+    if (!image) return;
+    KisStudioPaper paper = KisStudioPaper::forImage(image);
+    if (!paper.isValid()) {
+        paper.shadow = 0.35;
+        paper.highlight = 0.25;
+    }
+    paper.name = entry.name;
+    paper.imageData = load(entry);
+    paper.enabled = true;
+    KisStudioPaper::setForImage(image, paper);
+}
+
+QString KisStudioPaperLibrary::importAndUse(KisImageSP image, const QString &sourceFile)
+{
+    QString error;
+    const QString added = import(sourceFile, &error);
+    if (added.isEmpty()) return error;
+    for (const Entry &entry : entries()) {
+        if (entry.isImported && QFileInfo(entry.fileName) == QFileInfo(added)) use(image, entry);
+    }
+    return QString();
+}
+
+QImage KisStudioPaperLibrary::sample(const Entry &entry, int size)
+{
+    KisStudioPaper paper;
+    paper.imageData = load(entry);
+    paper.shadow = 1.0;
+    paper.highlight = 1.0;
+    QImage result(size, size, QImage::Format_RGB32);
+    result.fill(QColor(206, 201, 190));
+    const QImage tile = paper.visibleTile();
+    if (!tile.isNull()) QPainter(&result).fillRect(result.rect(), QBrush(tile));
+    return result;
 }

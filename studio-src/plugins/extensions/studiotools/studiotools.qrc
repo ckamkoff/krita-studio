@@ -1,0 +1,8 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+<qresource prefix="/studiotools">
+    <file>qml/PaperPanel.qml</file>
+    <file>qml/ShapePanel.qml</file>
+    <file>qml/PanelSlider.qml</file>
+</qresource>
+</RCC>

@@ -10,7 +10,12 @@
 #include <QFile>
 #include <QListWidget>
 #include <QMouseEvent>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QPainter>
+#include <QQmlContext>
+#include <QQuickItem>
+#include <QQuickWidget>
 #include <QScreen>
 #include <QTabletEvent>
 #include <QTextStream>
@@ -50,6 +55,7 @@
 
 #include <studio/KisStudioNotifier.h>
 #include <studio/KisStudioPaper.h>
+#include <studio/KisStudioPaperLibrary.h>
 #include <studio/KisStudioQuickShape.h>
 
 class KisStudioSelfTest : public KisActionPlugin
@@ -77,6 +83,7 @@ private Q_SLOTS:
         if (want("sheet")) paperSheet();
         if (want("save")) testSaving();
         if (want("docker")) testDocker();
+        if (only.contains("touch")) testTouchPanel(); // needs the studiotouch plugin and STUDIO_TOUCH=1
         if (want("shape")) testQuickShape();
         if (want("drop")) testColorDrop();
         if (want("brushes")) testBrushImport();
@@ -390,6 +397,152 @@ private:
         const auto range = std::minmax_element(corners.begin(), corners.end());
         check(seam < 1.5 * inside, QString("without a seam: %1 times the usual step").arg(seam / inside, 0, 'f', 2));
         check(*range.second - *range.first < 8, QString("evenly lit: quarters differ by %1 of 255").arg(*range.second - *range.first, 0, 'f', 1));
+    }
+
+    /// The visible item with this text or label
+    static QQuickItem *findItem(QQuickItem *parent, const QString &text)
+    {
+        if (!parent || !parent->isVisible()) return nullptr;
+        if (parent->property("text").toString() == text || parent->property("label").toString() == text) return parent;
+        for (QQuickItem *child : parent->childItems()) {
+            if (QQuickItem *found = findItem(child, text)) return found;
+        }
+        return nullptr;
+    }
+
+    /// The panels in the touch interface, used with a finger's press, move and release
+    void testTouchPanel()
+    {
+        newDocument(700, 500);
+        wait(1500);
+        QQuickWidget *panel = nullptr;
+        QObject *bridge = nullptr;
+        for (QQuickWidget *widget : viewManager()->mainWindow()->findChildren<QQuickWidget *>()) {
+            if (QObject *studio = widget->rootContext()->contextProperty("studio").value<QObject *>()) bridge = studio;
+        }
+        check(bridge, "the touch interface is there");
+        if (!bridge) return;
+        QMetaObject::invokeMethod(bridge, "togglePanel", Q_ARG(QString, "features"));
+        wait(2500);
+        for (QQuickWidget *widget : viewManager()->mainWindow()->findChildren<QQuickWidget *>()) {
+            if (widget->source().path().endsWith("/Panel.qml")) panel = widget;
+        }
+        check(panel && panel->isVisible(), "the Studio panel is open");
+        if (!panel) return;
+
+        auto find = [&](const QString &text) {
+            QQuickItem *item = findItem(panel->rootObject(), text);
+            check(item, "in the panel: " + text);
+            return item;
+        };
+        auto drag = [&](QQuickItem *item, QPointF from, QPointF to) {
+            auto global = [&](const QPointF &part) {
+                return panel->mapToGlobal(item->mapToScene(QPointF(part.x() * item->width(), part.y() * item->height())).toPoint());
+            };
+            const QPoint start = global(from), end = global(to);
+            mouse(panel, QEvent::MouseButtonPress, start);
+            for (int i = 1; i <= 8 && start != end; i++) {
+                mouse(panel, QEvent::MouseMove, start + (end - start) * i / 8);
+                wait(20);
+            }
+            mouse(panel, QEvent::MouseButtonRelease, end);
+            wait(250);
+        };
+        auto tap = [&](QQuickItem *item) { drag(item, {0.5, 0.5}, {0.5, 0.5}); };
+        auto screen = [&](const QString &name) {
+            wait(300);
+            QGuiApplication::primaryScreen()->grabWindow(0).save(m_out + "/" + name + ".png");
+        };
+        auto now = [&]() { return KisStudioPaper::forImage(image()); };
+
+        screen("touch-no-paper");
+        QQuickItem *item = find("Cartridge sketch");
+        if (!item) return;
+        tap(item);
+        const KisStudioPaper picked = now();
+        check(picked.isVisible(), "a tap picks a paper: " + picked.name);
+
+        QQuickItem *slider = find("Grain size");
+        if (!slider) return;
+        drag(slider, {0.5, 0.5}, {0.75, 0.5});
+        check(qAbs(now().scale - 2.0) < 0.05, QString("grain size follows the finger: %1").arg(now().scale));
+        slider = find("Tooth");
+        drag(slider, {0.2, 0.5}, {0.75, 0.5});
+        check(qAbs(now().tooth - 1.5) < 0.03, QString("tooth follows the finger: %1").arg(now().tooth));
+        slider = find("Visible grain");
+        drag(slider, {0.2, 0.5}, {0.6, 0.5});
+        check(qAbs(now().shadow - 0.6) < 0.02, QString("visible grain follows the finger: %1").arg(now().shadow));
+        const KisStudioPaper before = now();
+        drag(find("Tooth"), {0.3, 0.5}, {0.3, -4.0});
+        check(now() == before, "scrolling across a slider changes nothing");
+        drag(find("Tooth"), {0.3, 0.5}, {0.3, 8.0}); // back to the top
+        wait(500);
+        tap(find("Turn"));
+        check(now().rotation == 90, "a tap turns the paper");
+        check(findItem(panel->rootObject(), QString("Turned 90\u00b0")), "and the button says so");
+
+        KisStudioPaper other = now();
+        other.tooth = 0.5;
+        KisStudioPaper::setForImage(image(), other);
+        wait(100);
+        slider = find("Tooth");
+        check(qAbs(slider->property("value").toReal() - 0.25) < 0.01, "a change from elsewhere shows in the panel");
+
+        // Two documents keep their own settings, also right after a change
+        const KisImageSP first = image();
+        QObject *controller = viewManager()->actionCollection()->action("studio_paper_enabled")->property("studioTouchObject").value<QObject *>();
+        controller->setProperty("tooth", 1.25);
+        newDocument(300, 200);
+        wait(300);
+        check(qAbs(KisStudioPaper::forImage(first).tooth - 1.25) < 0.01, "a last change goes to the picture that was open");
+        check(!now().isValid() && !controller->property("hasPaper").toBool(), "a new picture has no paper");
+        viewManager()->mainWindow()->activeView()->closeView();
+        wait(800);
+        check(image() == first && controller->property("active").toBool(), "back in the first picture its paper shows again");
+
+        // Import and delete through the shared library
+        const QString folder = qEnvironmentVariable("KRITA_STUDIO_SELFTEST_BRUSHES");
+        QAbstractItemModel *papers = controller->property("papers").value<QAbstractItemModel *>();
+        const int count = papers->rowCount();
+        check(KisStudioPaperLibrary::importAndUse(image(), folder + "/photo of paper.jpg").isEmpty(), "a photo is imported");
+        wait(1500);
+        check(papers->rowCount() == count + 1 && controller->property("currentImported").toBool(), "it is chosen in the panel");
+        check(!papers->index(count, 0).data(papers->roleNames().key("picture")).toString().isEmpty(), "with a picture");
+        check(findItem(panel->rootObject(), "Photo of paper"), "and scrolled into sight");
+        screen("touch-imported");
+        QTimer::singleShot(600, this, []() {
+            for (QWidget *w : QApplication::topLevelWidgets()) {
+                if (QMessageBox *box = qobject_cast<QMessageBox *>(w)) box->button(QMessageBox::Yes)->click();
+            }
+        });
+        if (!findItem(panel->rootObject(), "Delete")) QMetaObject::invokeMethod(bridge, "togglePanel", Q_ARG(QString, "features"));
+        wait(300);
+        if ((item = find("Delete"))) tap(item);
+        wait(1000);
+        check(papers->rowCount() == count, "and deleted again");
+        check(now().isValid(), "the picture keeps its copy");
+
+        // QuickShape
+        KisStudioPaper::setForImage(image(), picked);
+        const QVariant shapes = viewManager()->actionCollection()->action("studio_quick_shape")->property("studioTouchObject");
+        shapes.value<QObject *>()->setProperty("holdTime", 1.0);
+        check(KisStudioQuickShapeConfig::load().holdTime == 1000, "the hold time is saved");
+        QQuickItem *hold = find("Hold for");
+        check(hold && hold->property("valueText").toString() == "1.0 s", "and shown");
+        KisStudioQuickShapeConfig().save();
+
+        usePreset("c) Pencil-4 Soft", 50);
+        QVector<QPointF> wave;
+        for (int i = 0; i <= 100; i++) wave << QPointF(60 + i * 5.6, 250 + 60 * std::sin(i / 12.0));
+        stroke(wave, [](qreal t) { return 0.2 + 0.7 * std::sin(t * M_PI); });
+        screen("touch-paper");
+        for (QQuickItem *flick = find("Hold for"); flick; flick = flick->parentItem()) {
+            if (flick->property("contentY").isValid()) {
+                flick->setProperty("contentY", flick->property("contentHeight").toReal() - flick->height());
+                break;
+            }
+        }
+        screen("touch-shapes");
     }
 
     /// The same strokes on every paper, for looking at

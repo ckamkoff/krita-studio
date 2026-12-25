@@ -22,6 +22,8 @@ public:
 Q_SIGNALS:
     /// The paper of \p image was set, changed or removed
     void sigPaperChanged(KisImageSP image);
+    /// A paper was added to the library or deleted from it
+    void sigPaperLibraryChanged();
     /// KisStudioQuickShapeConfig was saved
     void sigQuickShapeConfigChanged();
 };
