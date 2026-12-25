@@ -87,6 +87,7 @@ jobs:
       STUDIO_LTO: ${{ (inputs.variant == 'no-lto' || inputs.variant == 'stock') && '0' || '1' }}
       STUDIO_PGO: ${{ inputs.variant == 'pgo-record' && 'record' || 'off' }}
       STUDIO_LTO_CACHE: /mnt/cache/ccache/thinlto
+      STUDIO_PY_CACHE: /mnt/pycache
       STUDIO_LOGCAT: ${{ inputs.logcat && '1' || '0' }}
       HAVE_KEY: ${{ secrets.STUDIO_KEYSTORE_B64 != '' }}
       # Only main publishes. Work branches build and upload a run artifact.
@@ -96,8 +97,8 @@ jobs:
       - name: Free disk space and prepare /mnt
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /usr/local/lib/node_modules
-          sudo mkdir -p /mnt/src /mnt/wd /mnt/cache /mnt/out
-          sudo chown -R "$USER:$USER" /mnt/src /mnt/wd /mnt/cache /mnt/out
+          sudo mkdir -p /mnt/src /mnt/wd /mnt/cache /mnt/out /mnt/pycache
+          sudo chown -R "$USER:$USER" /mnt/src /mnt/wd /mnt/cache /mnt/out /mnt/pycache
           df -h / /mnt
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -163,6 +164,14 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/deps.zip"
           unzip -q "$RUNNER_TEMP/deps.zip" -d /mnt/cache/artifacts && rm "$RUNNER_TEMP/deps.zip"
           ls /mnt/cache/artifacts | wc -l
+
+      # Python + PyQt5 for the tablet (deps.d/20-python.sh). Own entry because
+      # the cache above is not saved again once its key exists.
+      - name: Compiled Python layer
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /mnt/pycache
+          key: pylayer-arm64-v8a-${{ hashFiles('python/**', 'deps.d/20-python.sh') }}
 
       - name: Prepare tree (pin, patches, overlay, hooks)
         run: bash scripts/prepare-tree.sh

@@ -1,0 +1,43 @@
+{
+  "_comment": "Third-party plugins bundled with Krita Studio. hooks/21-plugin-pack.sh fetches each at the pinned commit, checks its licence file, applies python/plugin-patches/<module>-*.patch and installs it next to Krita's own plugins. 'exclude' drops files the plugin does not need to run (demo videos, preview images).",
+  "plugins": [
+    {
+      "module": "shortcut_composer",
+      "name": "Shortcut Composer",
+      "repo": "https://github.com/wojtryb/Shortcut-Composer.git",
+      "commit": "e3fe151c01387c2d14d1d9ebfae0b85c36645e49",
+      "license": "GPL-3.0-or-later",
+      "desktop": "shortcut_composer.desktop",
+      "actions": ["shortcut_composer/actions.action"]
+    },
+    {
+      "module": "pigment_o",
+      "name": "Pigment.O",
+      "repo": "https://github.com/EyeOdin/Pigment.O.git",
+      "commit": "046a13854be082cc115413b7341fd9a6050e33d8",
+      "license": "GPL-3.0-or-later",
+      "desktop": "pigment_o.desktop",
+      "actions": ["pigment_o/picker.action"],
+      "exclude": ["PREVIEWS", "WEBM", "PANEL/CMYK_*.zip"]
+    },
+    {
+      "module": "imagine_board",
+      "name": "Imagine Board",
+      "repo": "https://github.com/EyeOdin/Imagine_Board.git",
+      "commit": "ab3dbfd7de83e1be6e9822fad28bc45cd0885107",
+      "license": "GPL-3.0-or-later",
+      "desktop": "imagine_board.desktop",
+      "actions": ["imagine_board/imagine_board.action"],
+      "exclude": ["PREVIEWS", "WEBM"]
+    },
+    {
+      "module": "spritesheetExporter",
+      "name": "Spritesheet Manager",
+      "repo": "https://github.com/Falano/kritaSpritesheetManager.git",
+      "commit": "1dd443d04f2e90e00bc6b9ee61f75b928bbe056e",
+      "license": "MPL-2.0",
+      "desktop": "spritesheetExporter.desktop",
+      "actions": []
+    }
+  ]
+}

@@ -8,6 +8,7 @@ name: Startup test
 on:
   workflow_dispatch:
   push:
+    branches: [m1-tuned-base]
     paths: [.github/workflows/startup-test.yml]
 
 permissions:

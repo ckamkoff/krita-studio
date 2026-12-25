@@ -1,0 +1,92 @@
+From 472019fce96dd261eb89335e93b00aa31d040a23 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 06:29:49 +0000
+Subject: [PATCH] Python plugins: real file paths on Android, three fixes
+
+Export Layers cropped to 99x99 pixels unless the size was typed in, Scripter
+failed on Run when nothing had been typed yet, and Last Documents failed when
+a recent .kra file was gone.
+---
+ plugins/extensions/pykrita/plugin/krita/__init__.py  |  7 +++++++
+ plugins/python/exportlayers/uiexportlayers.py        |  6 ++++--
+ .../lastdocumentsdocker/lastdocumentslistmodel.py    | 12 ++++++++----
+ .../scripter/ui_scripter/editor/pythoneditor.py      |  1 +
+ 4 files changed, 20 insertions(+), 6 deletions(-)
+
+diff --git a/plugins/extensions/pykrita/plugin/krita/__init__.py b/plugins/extensions/pykrita/plugin/krita/__init__.py
+index 99f0719..4acbe1d 100644
+--- a/plugins/extensions/pykrita/plugin/krita/__init__.py
++++ b/plugins/extensions/pykrita/plugin/krita/__init__.py
+@@ -61,6 +61,13 @@ builtins.Application = Krita.instance()
+ builtins.Krita = Krita.instance()
+ 
+ 
++# Krita Studio: real paths instead of content:// addresses from file pickers
++if sys.platform == "android":
++    from PyQt5.QtWidgets import QFileDialog as _QFileDialog
++    from . import studio_android_files
++    studio_android_files.install(krita.FileDialog, _QFileDialog)
++
++
+ def qDebug(text):
+     '''Use KDE way to show debug info
+ 
+diff --git a/plugins/python/exportlayers/uiexportlayers.py b/plugins/python/exportlayers/uiexportlayers.py
+index 4100d7f..fd5d990 100644
+--- a/plugins/python/exportlayers/uiexportlayers.py
++++ b/plugins/python/exportlayers/uiexportlayers.py
+@@ -74,12 +74,14 @@ class UIExportLayers(object):
+             QAbstractScrollArea.SizeAdjustPolicy.AdjustToContents)
+ 
+     def initialize(self):
+-        self.loadDocuments()
+-
++        # Before loadDocuments(), which fills them in: a spin box starts out
++        # limited to 99 and would crop every export to 99x99 pixels.
+         self.rectWidthSpinBox.setRange(1, 10000)
+         self.rectHeightSpinBox.setRange(1, 10000)
+         self.resSpinBox.setRange(20, 1200)
+ 
++        self.loadDocuments()
++
+         self.formatsComboBox.addItem(i18n("JPEG"))
+         self.formatsComboBox.addItem(i18n("PNG"))
+ 
+diff --git a/plugins/python/lastdocumentsdocker/lastdocumentslistmodel.py b/plugins/python/lastdocumentsdocker/lastdocumentslistmodel.py
+index 22d0af2..4c754c6 100644
+--- a/plugins/python/lastdocumentsdocker/lastdocumentslistmodel.py
++++ b/plugins/python/lastdocumentsdocker/lastdocumentslistmodel.py
+@@ -52,10 +52,14 @@ class LastDocumentsListModel(QAbstractListModel):
+                 extension = Path(path).suffix
+                 page = None
+                 if extension == '.kra':
+-                    page = zipfile.ZipFile(path, "r")
+-                    thumbnail = QImage.fromData(page.read("mergedimage.png"))
+-                    if thumbnail.isNull():
+-                        thumbnail = QImage.fromData(page.read("preview.png"))
++                    try:
++                        page = zipfile.ZipFile(path, "r")
++                        thumbnail = QImage.fromData(page.read("mergedimage.png"))
++                        if thumbnail.isNull():
++                            thumbnail = QImage.fromData(page.read("preview.png"))
++                    except (OSError, KeyError, zipfile.BadZipFile):
++                        # Moved or deleted since, or not reachable as a file
++                        continue
+                 else:
+                     thumbnail = QImage(path)
+ 
+diff --git a/plugins/python/scripter/ui_scripter/editor/pythoneditor.py b/plugins/python/scripter/ui_scripter/editor/pythoneditor.py
+index 09aa56e..c02df35 100644
+--- a/plugins/python/scripter/ui_scripter/editor/pythoneditor.py
++++ b/plugins/python/scripter/ui_scripter/editor/pythoneditor.py
+@@ -55,6 +55,7 @@ class CodeEditor(QPlainTextEdit):
+         self.highlightCurrentLine()
+         self.font = "Monospace"
+         self._stepped = False
++        self._documentModified = False
+         self.debugArrow = QIcon(':/icons/debug_arrow.svg')
+         self.setCornerWidget(QLabel(str()))
+         self._documentChanged = False
+-- 
+2.43.0
+
