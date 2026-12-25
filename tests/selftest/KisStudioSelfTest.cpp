@@ -62,6 +62,9 @@
 #include <kis_coordinates_converter.h>
 #include <kis_image.h>
 #include <kis_paint_device.h>
+#include <kis_painting_assistants_decoration.h>
+#include <kis_image_animation_interface.h>
+#include <kis_node_manager.h>
 #include <tool/kis_figure_painting_tool_helper.h>
 #include <kundo2stack.h>
 
@@ -97,6 +100,8 @@ private Q_SLOTS:
         if (want("docker")) testDocker();
         if (only.contains("touch")) testTouchPanel(); // needs the studiotouch plugin and STUDIO_TOUCH=1
         if (only.contains("editor")) testBrushEditor(); // the same
+        if (only.contains("panels")) testMorePanels(); // the same
+        if (only.contains("folders")) testFolders(); // the same, and KRITA_STUDIO_FOLDER for a folder to use
         if (want("shape")) testQuickShape();
         if (want("drop")) testColorDrop();
         if (want("brushes")) testBrushImport();
@@ -702,6 +707,435 @@ private:
         check(!pad->isVisible(), "the pad goes with the panel");
         QMetaObject::invokeMethod(bridge, "togglePanel", Q_ARG(QString, "settings"));
         screen("editor-settings");
+        QMetaObject::invokeMethod(bridge, "closePanel");
+    }
+
+    /// Several layers at once, the animation strip, and the panels for symmetry, guides, references, filters and palettes
+    void testMorePanels()
+    {
+        newDocument(700, 500);
+        wait(1500);
+        QObject *bridge = nullptr;
+        QQuickWidget *panel = nullptr;
+        QQuickWidget *strip = nullptr;
+        for (QQuickWidget *widget : viewManager()->mainWindow()->findChildren<QQuickWidget *>()) {
+            if (QObject *studio = widget->rootContext()->contextProperty("studio").value<QObject *>()) bridge = studio;
+            if (widget->source().path().endsWith("/Panel.qml")) panel = widget;
+            if (widget->source().path().endsWith("/AnimationStrip.qml")) strip = widget;
+        }
+        check(bridge && panel && strip, "the touch interface is there");
+        if (!bridge || !panel || !strip) return;
+
+        auto screen = [&](const QString &name) {
+            wait(300);
+            QGuiApplication::primaryScreen()->grabWindow(0).save(m_out + "/" + name + ".png");
+        };
+        auto open = [&](const QString &name) {
+            QMetaObject::invokeMethod(bridge, "closePanel");
+            QMetaObject::invokeMethod(bridge, "togglePanel", Q_ARG(QString, name));
+            wait(900);
+        };
+        auto drag = [&](QQuickWidget *surface, QQuickItem *item, QPointF from, QPointF to, int hold = 0) {
+            auto global = [&](const QPointF &part) {
+                return surface->mapToGlobal(item->mapToScene(QPointF(part.x() * item->width(), part.y() * item->height())).toPoint());
+            };
+            const QPoint start = global(from), end = global(to);
+            mouse(surface, QEvent::MouseButtonPress, start);
+            wait(hold);
+            for (int i = 1; i <= 8 && start != end; i++) {
+                mouse(surface, QEvent::MouseMove, start + (end - start) * i / 8);
+                wait(20);
+            }
+            mouse(surface, QEvent::MouseButtonRelease, end);
+            wait(300);
+            settle();
+        };
+        auto tapOn = [&](QQuickWidget *surface, const QString &text) {
+            QQuickItem *item = findItem(surface->rootObject(), text);
+            check(item, "there is: " + text);
+            for (QQuickItem *view = item ? item->parentItem() : nullptr; view; view = view->parentItem()) {
+                if (!view->inherits("QQuickFlickable") || view->property("contentHeight").toReal() <= view->height()) continue;
+                const qreal bottom = view->mapFromItem(item, QPointF(0, item->height())).y();
+                const qreal top = view->mapFromItem(item, QPointF()).y();
+                view->setProperty("contentY", view->property("contentY").toReal() + (top < 0 ? top : qMax(0.0, bottom - view->height())));
+                wait(100);
+                break;
+            }
+            if (item) drag(surface, item, {0.5, 0.5}, {0.5, 0.5});
+        };
+
+        // ---- layers
+        KisNodeManager *nodes = viewManager()->nodeManager();
+        for (int i = 0; i < 4; i++) {
+            nodes->createNode("KisPaintLayer");
+            settle();
+            nodes->setNodeName(nodes->activeNode(), QString("Layer %1").arg("ABCD"[i]));
+            settle();
+        }
+        auto order = [&]() {
+            QStringList names;
+            for (KisNodeSP node = image()->root()->lastChild(); node; node = node->prevSibling()) names << node->name().right(1);
+            return names.join(QString());
+        };
+        const QString start = order();
+        check(start.startsWith("DCBA"), "four layers: " + start);
+        open("layers");
+        screen("panels-layers");
+        QObject *layers = bridge->property("layers").value<QObject *>();
+        tapOn(panel, "Select");
+        check(layers->property("selectedCount").toInt() == 1, "selecting starts with the layer in use");
+        tapOn(panel, "Layer B");
+        check(layers->property("selectedCount").toInt() == 2 && nodes->selectedNodes().size() == 2, "a tap adds a layer");
+        check(nodes->activeNode()->name() == "Layer D", "and the layer in use stays");
+        screen("panels-layers-selected");
+        const int steps = undoStack()->index();
+        QMetaObject::invokeMethod(bridge, "trigger", Q_ARG(QString, "toggle_layer_lock"));
+        settle();
+        int locked = 0;
+        for (KisNodeSP node = image()->root()->firstChild(); node; node = node->nextSibling()) locked += node->userLocked();
+        check(locked == 2, QString("a command works on both: %1 locked").arg(locked));
+        QMetaObject::invokeMethod(bridge, "trigger", Q_ARG(QString, "toggle_layer_lock"));
+        settle();
+        const int afterLock = undoStack()->index();
+        if (QQuickItem *slider = findItem(panel->rootObject(), "Opacity of all 2")) drag(panel, slider, {0.9, 0.5}, {0.5, 0.5});
+        int half = 0;
+        for (KisNodeSP node = image()->root()->firstChild(); node; node = node->nextSibling()) half += qAbs(node->opacity() - 128) < 6;
+        check(half == 2 && undoStack()->index() == afterLock + 1, QString("opacity of both in one step: %1, %2 to %3, %4").arg(half).arg(steps).arg(undoStack()->index()).arg(afterLock));
+        for (int i = afterLock; i < undoStack()->index(); i++) log("      step: " + undoStack()->text(i));
+        undoStack()->undo();
+        settle();
+        // The handle of the row at the right edge: B (and with it D) to below A
+        QQuickItem *b = findItem(panel->rootObject(), "Layer B");
+        QQuickItem *list = nullptr;
+        for (QQuickItem *view = b; view && !list; view = view->parentItem()) if (view->inherits("QQuickListView")) list = view;
+        check(list, "the list");
+        if (!list) return;
+        const qreal rowY = list->mapFromItem(b, QPointF(0, b->height() / 2)).y();
+        drag(panel, list, {1 - 17 / list->width(), rowY / list->height()}, {1 - 17 / list->width(), (rowY + 118) / list->height()});
+        wait(500);
+        check(order().startsWith("CADB"), "both moved below A, in their order: " + order());
+        screen("panels-layers-moved");
+        tapOn(panel, "Select all");
+        check(nodes->selectedNodes().size() == 5, QString("all: %1").arg(nodes->selectedNodes().size()));
+        tapOn(panel, "Done (5)");
+        check(nodes->selectedNodes().size() == 1 && !layers->property("selecting").toBool(), "and back to one");
+
+        // ---- animation strip
+        QMetaObject::invokeMethod(bridge, "closePanel");
+        bridge->setProperty("animationStrip", true);
+        wait(900);
+        QObject *animation = bridge->property("animation").value<QObject *>();
+        auto drawings = [&]() {
+            wait(400);
+            QStringList text;
+            for (const QVariant &d : animation->property("drawings").toList()) text << QString("%1+%2").arg(d.toMap()["time"].toInt()).arg(d.toMap()["hold"].toInt());
+            return text.join(' ');
+        };
+        tapOn(strip, "New");
+        check(drawings() == "0+1 1+1", "a new drawing: " + drawings());
+        tapOn(strip, "Longer");
+        check(drawings() == "0+1 1+2", "held longer: " + drawings());
+        tapOn(strip, "Copy");
+        check(drawings() == "0+1 1+1 2+1", "a copy from the middle of the hold: " + drawings());
+        screen("panels-strip");
+        const int fps = animation->property("fps").toInt();
+        tapOn(strip, QString("%1 fps").arg(fps));
+        screen("panels-strip-fps");
+        tapOn(strip, "12");
+        wait(400);
+        check(animation->property("fps").toInt() == 12, "a tap sets the speed");
+        tapOn(strip, QString("%1 frames").arg(animation->property("end").toInt() + 1));
+        screen("panels-strip-frames");
+        for (const QString &key : {"2", "0", "0"}) {
+            if (QQuickItem *button = findItem(strip->rootObject(), key)) drag(strip, button, {0.5, 0.5}, {0.5, 0.5});
+        }
+        tapOn(strip, "Set");
+        wait(400);
+        check(animation->property("end").toInt() == 199, QString("200 frames are typed: %1").arg(animation->property("end").toInt() + 1));
+        QQuickItem *count = findItem(strip->rootObject(), "200 frames");
+        check(count, "and shown");
+        if (count) {
+            // The arrow beside the number, held for 3 seconds
+            const qreal x = (count->width() + 22 + 8) / count->width();
+            drag(strip, count, {x, 0.5}, {x, 0.5}, 3000);
+            wait(600);
+            const int end = animation->property("end").toInt() + 1;
+            check(end > 240, QString("holding the arrow counts on faster and faster: %1").arg(end));
+        }
+        bridge->setProperty("animationStrip", false);
+
+        // ---- symmetry
+        usePreset("b) Basic-5 Size", 12);
+        open("guides");
+        QObject *helpers = bridge->property("helpers").value<QObject *>();
+        screen("panels-guides");
+        KisCanvasResourceProvider *resources = viewManager()->canvasResourceProvider();
+        tapOn(panel, "Left and right");
+        check(resources->mirrorHorizontal(), "symmetry left and right is on");
+        const QImage plain = picture();
+        QMetaObject::invokeMethod(bridge, "closePanel");
+        wait(300);
+        stroke(along({{100, 100}, {200, 180}}), [](qreal) { return 0.8; });
+        const QImage mirrored = picture();
+        int left = 0, right = 0;
+        for (int y = 0; y < mirrored.height(); y++) {
+            for (int x = 0; x < mirrored.width(); x++) {
+                if (mirrored.pixel(x, y) != plain.pixel(x, y)) (x < mirrored.width() / 2 ? left : right)++;
+            }
+        }
+        check(left > 300 && qAbs(left - right) < left / 10, QString("a stroke appears on both sides: %1, %2").arg(left).arg(right));
+        open("guides");
+        tapOn(panel, "Left and right");
+        check(!resources->mirrorHorizontal(), "and off again");
+        tapOn(panel, "In a circle");
+        check(helpers->property("radial").toBool(), "symmetry in a circle is on");
+        helpers->setProperty("radialCount", 6);
+        wait(200);
+        check(helpers->property("radialCount").toInt() == 6, "six times");
+        screen("panels-circle");
+        QMetaObject::invokeMethod(bridge, "closePanel");
+        const QImage beforeCircle = picture();
+        stroke(along({{350, 180}, {380, 130}}), [](qreal) { return 0.8; });
+        const QImage circle = picture();
+        QSet<int> parts;
+        for (int y = 0; y < circle.height(); y++) {
+            for (int x = 0; x < circle.width(); x++) {
+                if (circle.pixel(x, y) != beforeCircle.pixel(x, y)) parts << int(6 * (std::atan2(y - 250.0, x - 350.0) + M_PI) / (2 * M_PI)) % 6;
+            }
+        }
+        check(parts.size() == 6, QString("a stroke appears in %1 parts").arg(parts.size()));
+        open("guides");
+        tapOn(panel, "In a circle");
+        check(bridge->property("toolId").toString() == "KritaShape/KisToolBrush", "back to the brush");
+
+        // ---- guides
+        auto guides = [&]() { return canvas()->paintingAssistantsDecoration()->assistants().size(); };
+        const int before = undoStack()->index();
+        tapOn(panel, "Endless line");
+        check(guides() == 1 && helpers->property("snapping").toBool(), "a guide, and strokes follow it");
+        check(undoStack()->index() == before + 1, "in one undo step");
+        const QImage noLine = picture();
+        QMetaObject::invokeMethod(bridge, "closePanel");
+        wait(300);
+        QVector<QPointF> shaky;
+        for (int i = 0; i <= 60; i++) shaky << QPointF(160 + i * 6, 250 + 14 * std::sin(i / 4.0));
+        stroke(shaky, [](qreal) { return 0.8; });
+        const QImage line = picture();
+        int top = line.height(), bottom = 0;
+        for (int y = 0; y < line.height(); y++) {
+            for (int x = 0; x < line.width(); x++) {
+                if (line.pixel(x, y) != noLine.pixel(x, y)) { top = qMin(top, y); bottom = qMax(bottom, y); }
+            }
+        }
+        check(bottom > top && bottom - top < 20, QString("a shaky stroke becomes straight: %1 px high").arg(bottom - top));
+        log("      undo: " + undoStack()->undoText());
+        undoStack()->undo();
+        settle();
+        log("      undo: " + undoStack()->undoText());
+        undoStack()->undo();
+        settle();
+        check(guides() == 0, "undo takes the guide away");
+        undoStack()->redo();
+        settle();
+        check(guides() == 1, "and redo brings it back");
+        open("guides");
+        for (const QString &name : {"Ruler", "Parallel lines", "Perspective grid", "1-point perspective", "2-point perspective", "Ellipse", "Ellipses in each other"}) tapOn(panel, name);
+        check(guides() == 8, QString("%1 guides").arg(guides()));
+        screen("panels-guides-all");
+        tapOn(panel, "Move them");
+        wait(500);
+        check(bridge->property("toolId").toString() == "KisAssistantTool", "the guides can be moved");
+        screen("panels-guides-moving");
+        tapOn(panel, "Done moving");
+        QMetaObject::invokeMethod(helpers, "removeGuide", Q_ARG(int, 0));
+        check(guides() == 7, "one removed");
+        tapOn(panel, "Remove all");
+        check(guides() == 0, "all removed");
+        tapOn(panel, "Show a grid");
+        check(viewManager()->actionCollection()->action("view_grid")->isChecked(), "the grid shows");
+        tapOn(panel, "Show a grid");
+
+        // ---- references, from the visible folder
+        const QString root = qEnvironmentVariable("KRITA_STUDIO_FOLDER");
+        QDir().mkpath(root + "/references");
+        QImage photo(600, 400, QImage::Format_RGB32);
+        photo.fill(QColor(200, 90, 40));
+        photo.save(root + "/references/Warm #1 100%.png");
+        photo = photo.scaled(300, 600);
+        photo.fill(QColor(40, 90, 200));
+        photo.save(root + "/references/cool.jpg");
+        open("references");
+        screen("panels-references-folder");
+        const QStringList files = helpers->property("referenceFiles").toStringList();
+        check(files.size() == 2, QString("%1 pictures in the folder").arg(files.size()));
+        for (const QString &file : files) QMetaObject::invokeMethod(helpers, "addReference", Q_ARG(QString, file));
+        settle();
+        check(helpers->property("referenceCount").toInt() == 2 && helpers->property("referencesShown").toBool(), "two reference pictures show");
+        if (QQuickItem *slider = findItem(panel->rootObject(), "Opacity")) drag(panel, slider, {0.9, 0.5}, {0.5, 0.5});
+        check(qAbs(helpers->property("referenceOpacity").toReal() - 0.5) < 0.03, QString("half see-through: %1").arg(helpers->property("referenceOpacity").toReal()));
+        screen("panels-references");
+        tapOn(panel, "Show the 2 pictures");
+        check(!helpers->property("referencesShown").toBool(), "hidden");
+        tapOn(panel, "Show the 2 pictures");
+        tapOn(panel, "Remove all");
+        check(helpers->property("referenceCount").toInt() == 0, "removed");
+        undoStack()->undo();
+        check(helpers->property("referenceCount").toInt() == 2, "undo brings them back");
+
+        // ---- filters
+        open("filters");
+        screen("panels-filters");
+        QVariantList filters;
+        QMetaObject::invokeMethod(helpers, "filters", Q_RETURN_ARG(QVariantList, filters));
+        int total = 0;
+        for (const QVariant &section : filters) total += section.toMap().value("filters").toList().size();
+        check(filters.size() > 5 && total > 40, QString("%1 groups, %2 filters").arg(filters.size()).arg(total));
+
+        // ---- palettes
+        open("color");
+        QObject *palettes = bridge->property("palettes").value<QObject *>();
+        screen("panels-palette");
+        check(palettes->property("names").toStringList().size() > 3 && palettes->property("colors").toList().size() > 10,
+              QString("palette %1 of %2, %3 colors").arg(palettes->property("name").toString())
+                  .arg(palettes->property("names").toStringList().size()).arg(palettes->property("colors").toList().size()));
+        QMetaObject::invokeMethod(palettes, "pick", Q_ARG(int, 5));
+        wait(200);
+        check(bridge->property("color").value<QColor>() == palettes->property("colors").toList().at(5).value<QColor>(), "a tap takes its color");
+        tapOn(panel, palettes->property("name").toString());
+        screen("panels-palette-list");
+        tapOn(panel, "New");
+        check(palettes->property("name").toString() == "My colors", "a new palette: " + palettes->property("name").toString());
+        for (const QColor &color : {QColor(200, 30, 40), QColor(20, 120, 90)}) {
+            bridge->setProperty("color", color);
+            tapOn(panel, "Add color");
+        }
+        check(palettes->property("colors").toList().size() == 2, "with two colors");
+        QMetaObject::invokeMethod(palettes, "removeColor", Q_ARG(int, 0));
+        check(palettes->property("colors").toList().size() == 1
+                  && palettes->property("colors").toList().first().value<QColor>().green() > 100, "one taken out again");
+        screen("panels-palette-own");
+
+        // ---- time-lapse
+        open("features");
+        check(findItem(panel->rootObject(), "Time-lapse"), "the recorder has its place in the Studio panel");
+        open("tools");
+        check(findItem(panel->rootObject(), "Helpers"), "the tools panel leads to the helpers");
+        screen("panels-tools");
+        QMetaObject::invokeMethod(bridge, "closePanel");
+    }
+
+    /// Exports into the visible folder, and taking in what was put there
+    void testFolders()
+    {
+        const QString root = qEnvironmentVariable("KRITA_STUDIO_FOLDER");
+        const QString samples = qEnvironmentVariable("KRITA_STUDIO_SELFTEST_BRUSHES");
+        QDir(root).removeRecursively();
+        QDir().mkpath(root + "/resources/papers");
+        QDir().mkpath(root + "/plugins");
+        QFile palette(root + "/resources/Test colors.gpl");
+        palette.open(QIODevice::WriteOnly);
+        palette.write("GIMP Palette\nName: Test colors\nColumns: 2\n#\n255 0 0\tRed\n0 0 255\tBlue\n");
+        palette.close();
+        QFile::copy(samples + "/photo of paper.jpg", root + "/resources/papers/My sheet.jpg");
+        QString brushes;
+        for (const QFileInfo &file : QDir(samples).entryInfoList({"*.brushset"}, QDir::Files)) brushes = file.fileName();
+        QFile::copy(samples + "/" + brushes, root + "/resources/" + brushes);
+        for (const QString &bundle : KoResourcePaths::findAllAssets("data", "bundles/*.bundle")) {
+            QFile::copy(bundle, root + "/resources/Another.bundle");
+            break;
+        }
+        QFile broken(root + "/resources/broken.kpp");
+        broken.open(QIODevice::WriteOnly);
+        broken.write("nothing");
+        broken.close();
+        QFile::copy(samples + "/" + brushes, root + "/plugins/something.zip");
+
+        newDocument(500, 300);
+        usePreset("b) Basic-5 Size", 30);
+        stroke(along({{60, 60}, {400, 200}}), [](qreal) { return 0.8; });
+        KisStudioPaper sheet = paper("cartridge");
+        sheet.shadow = 0.6;
+        sheet.includeInExport = true;
+        KisStudioPaper::setForImage(image(), sheet);
+        settle();
+
+        QObject *folders = viewManager()->actionCollection()->action("studio_quick_export")->property("studioTouchObject").value<QObject *>();
+        QObject *bridge = nullptr;
+        QQuickWidget *panel = nullptr;
+        for (QQuickWidget *widget : viewManager()->mainWindow()->findChildren<QQuickWidget *>()) {
+            if (QObject *studio = widget->rootContext()->contextProperty("studio").value<QObject *>()) bridge = studio;
+            if (widget->source().path().endsWith("/Panel.qml")) panel = widget;
+        }
+        check(folders && bridge && panel, "the folder panel is there");
+        if (!folders || !bridge || !panel) return;
+        QMetaObject::invokeMethod(bridge, "togglePanel", Q_ARG(QString, "features"));
+        wait(2500);
+        auto screen = [&](const QString &name) {
+            wait(300);
+            QGuiApplication::primaryScreen()->grabWindow(0).save(m_out + "/" + name + ".png");
+        };
+        auto tap = [&](const QString &text) {
+            QQuickItem *item = findItem(panel->rootObject(), text);
+            check(item, "there is: " + text);
+            for (QQuickItem *view = item ? item->parentItem() : nullptr; view; view = view->parentItem()) {
+                if (!view->inherits("QQuickFlickable") || view->property("contentHeight").toReal() <= view->height()) continue;
+                const qreal top = view->mapFromItem(item, QPointF()).y();
+                view->setProperty("contentY", view->property("contentY").toReal() + top - view->height() / 2);
+                wait(100);
+                break;
+            }
+            if (!item) return;
+            const QPoint at = panel->mapToGlobal(item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+            mouse(panel, QEvent::MouseButtonPress, at);
+            mouse(panel, QEvent::MouseButtonRelease, at);
+            wait(600);
+        };
+        const QString offered = folders->property("newResources").toStringList().join(", ");
+        check(folders->property("newResources").toStringList().size() == 5, "new files: " + offered);
+        screen("folders-panel");
+        tap("PNG");
+        tap("PNG");
+        tap("JPEG");
+        tap("Photoshop");
+        const QStringList made = QDir(root + "/exports").entryList(QDir::Files, QDir::Name);
+        check(made == QStringList({"Untitled 2.png", "Untitled.jpg", "Untitled.png", "Untitled.psd"}), "exports: " + made.join(", "));
+        const QImage png(root + "/exports/Untitled.png"), jpg(root + "/exports/Untitled.jpg");
+        check(png.size() == QSize(500, 300) && jpg.size() == png.size(), "of the right size");
+        check(png.pixel(230, 130) != png.pixel(20, 280), "with the stroke");
+        QSet<QRgb> shades;
+        for (int x = 0; x < 200; x++) shades << png.pixel(x, 280);
+        check(shades.size() > 5, QString("and with the paper: %1 shades").arg(shades.size()));
+
+        // The Procreate importer reports in a window
+        bool told = false;
+        QTimer closer;
+        connect(&closer, &QTimer::timeout, this, [&]() {
+            for (QWidget *w : QApplication::topLevelWidgets()) {
+                if (QMessageBox *box = qobject_cast<QMessageBox *>(w)) {
+                    if (box->isVisible()) {
+                        told = true;
+                        log("      " + box->text().simplified());
+                        box->accept();
+                    }
+                }
+            }
+        });
+        closer.start(300);
+        tap("Add these 5 files");
+        wait(4000);
+        closer.stop();
+        const QString message = folders->property("message").toString();
+        check(message.contains("3 files added") && message.contains("broken.kpp"), message.simplified());
+        check(told, "the Procreate brushes are taken in too");
+        check(!KisResourceModel(ResourceType::Palettes).resourcesForName("Test colors").isEmpty(), "the palette can be used");
+        check(folders->property("newResources").toStringList().isEmpty(), "nothing is offered twice");
+        screen("folders-added");
+        palette.open(QIODevice::Append);
+        palette.write("0 255 0\tGreen\n");
+        palette.close();
+        QMetaObject::invokeMethod(folders, "refresh");
+        check(folders->property("newResources").toStringList() == QStringList {"Test colors.gpl"}, "a newer version of a file is");
+        check(folders->property("newPlugins").toStringList() == QStringList {"something.zip"}, "a plugin is offered, not installed by itself");
         QMetaObject::invokeMethod(bridge, "closePanel");
     }
 

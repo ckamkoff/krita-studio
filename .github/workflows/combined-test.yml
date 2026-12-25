@@ -7,7 +7,7 @@ name: Combined app test
 
 on:
   push:
-    branches: [integration]
+    branches: [integration, m8-refinements]
     paths: [.github/workflows/combined-test.yml]
 
 permissions:
