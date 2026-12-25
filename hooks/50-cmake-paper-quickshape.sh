@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hook 50 (M5): add paper, QuickShape and ColorDrop to Krita's build lists.
+# Hook 50 (M5): add paper, QuickShape, ColorDrop and brush import to Krita's build lists.
 #
 # Appended by script, not by patch, so it can't conflict with other themes
 # that add their own plugins to the same lists.
@@ -16,6 +16,7 @@ append() { # <file> <line>
 append krita/data/CMakeLists.txt         'add_subdirectory(studio_papers)'
 append plugins/dockers/CMakeLists.txt    'add_subdirectory(studiopaper)'
 append plugins/extensions/CMakeLists.txt 'add_subdirectory(studiotools)'
+append plugins/extensions/CMakeLists.txt 'add_subdirectory(studiobrushimport)'
 
 # Sources of libkritaui: right after the opening of its source list
 UI="$KRITA_SRC/libs/ui/CMakeLists.txt"

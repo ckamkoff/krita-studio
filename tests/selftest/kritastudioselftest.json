@@ -1,0 +1,9 @@
+{
+    "Id": "Krita Studio Self Test",
+    "Type": "Service",
+    "X-KDE-Library": "kritastudioselftest",
+    "X-KDE-ServiceTypes": [
+        "Krita/ViewPlugin"
+    ],
+    "X-Krita-Version": "28"
+}
