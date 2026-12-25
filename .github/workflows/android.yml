@@ -171,7 +171,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /mnt/pycache
-          key: pylayer-arm64-v8a-${{ hashFiles('python/**', 'deps.d/20-python.sh') }}
+          key: pylayer-arm64-v8a-${{ hashFiles('python/versions.env', 'python/requirements-*.txt', 'python/build_pyqt5.py', 'python/pack_stdlib.py', 'deps.d/20-python.sh') }}
 
       - name: Prepare tree (pin, patches, overlay, hooks)
         run: bash scripts/prepare-tree.sh
