@@ -15,7 +15,7 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "51784156607"   # the "Android arm64" run whose APK to test
+  RUN_ID: "51787145204"   # the "Android arm64" run whose APK to test
   ANDROID_SERIAL: localhost:5555
 
 jobs:
@@ -105,7 +105,7 @@ jobs:
           sleep 4; shot 14-second-welcome
           adb shell input keycombination 113 42
           sleep 8; shot 15-new-image
-          adb shell input tap 1404 1859     # "Create"
+          adb shell input tap 1382 1982     # "Create"
           sleep 15; shot 16-second-canvas
           stroke 1050; stroke 1200; sleep 3; shot 17-second-strokes
 
