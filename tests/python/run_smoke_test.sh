@@ -38,7 +38,6 @@ tap() {
 }
 tap close; tap ok; tap ok; snap first-start-ready
 adb shell input keyevent HOME; sleep 5
-echo "settings files:"; adb shell "find /data/data/$PKG -name '*rc' -not -path '*/share/*' | head"
 adb shell "ls $F $F/share | head -60; ls $F/settings 2>/dev/null; du -sh $F"
 adb shell am force-stop "$PKG"; sleep 2
 
@@ -47,8 +46,9 @@ adb shell am force-stop "$PKG"; sleep 2
 own="$(adb shell stat -c %u "$F" | tr -d '\r')"
 adb shell "mkdir -p $F/krita/pykrita"
 adb push "$HERE/studio_smoke" "$HERE/studio_smoke.desktop" "$F/share/krita/pykrita/" >/dev/null
-RC="$(adb shell "find /data/data/$PKG -name kritarc -not -path '*/share/*'" | tr -d '\r' | head -1)"
-RC="${RC:-$F/settings/kritarc}"; echo "settings: $RC"; adb shell "mkdir -p $F/settings"
+# KDE's Qt keeps the settings in the app's folder on shared storage.
+X="/data/media/0/Android/data/$PKG/files"; RC="$X/settings/kritarc"
+adb shell "ls -la $X/settings" || true
 adb pull "$RC" "$T/kritarc" 2>/dev/null || : > "$T/kritarc"
 mods="$(adb shell "cat $F/share/krita/pykrita/*.desktop" | tr -d '\r' | sed -n 's/^X-KDE-Library=//p' | sort -u)"
 python3 - "$T/kritarc" $mods <<'P'
@@ -63,10 +63,10 @@ lines[i:i] = ["enable_%s=true" % m for m in mods]
 lines = ["androidScalingAskOnStartup=false"] + [l for l in lines if not l.startswith("androidScalingAskOnStartup")]
 open(p, "w").write("\n".join(lines) + "\n")
 P
-adb push "$T/kritarc" "$RC" >/dev/null
-adb shell "chown -R $own:$own $F/share/krita/pykrita/studio_smoke* $F/krita $F/settings; restorecon -R $F" || true
-
-adb shell "ls -la ${RC%/*} $F/share/krita/pykrita | head -60"
+adb push "$T/kritarc" /data/local/tmp/kritarc >/dev/null
+# cat keeps the file's owner and rights
+adb shell "[ -f $RC ] && cat /data/local/tmp/kritarc > $RC"
+adb shell "chown -R $own:$own $F/share/krita/pykrita/studio_smoke* $F/krita; restorecon -R $F" || true
 
 adb shell am start -W -n "$UI"
 sleep 20; tap close; tap ok
@@ -80,7 +80,7 @@ while [ $SECONDS -lt $end ]; do
   adb shell pidof "$PKG" >/dev/null || { state="app is gone (crash)"; break; }
 done
 echo "state: $state"; snap after-tests
-R="$(adb shell "find $F /data/user/0/$PKG -name studio-smoke -type d 2>/dev/null | head -1" | tr -d '\r')"
+R="$(adb shell "find $F $X -name studio-smoke -type d 2>/dev/null | head -1" | tr -d '\r')"
 [ -z "$R" ] || { adb shell "rm -rf $R/work"; adb pull "$R" "$OUT/" >/dev/null || true; }
 if [ "$state" != finished ]; then
   echo "== settings now"; adb shell "cat $RC" | grep -A60 '^\[python\]' | head -70 || true
@@ -88,6 +88,6 @@ if [ "$state" != finished ]; then
   grep -E 'FATAL|DEBUG  |Fatal|python\.std|krita\.scripting' "$OUT/logcat.txt" | tail -80 || true
   echo "== everything Krita wrote"
   pids="$(sed -nE 's/.*Start proc ([0-9]+):krita\.studio.*/\1/p' "$OUT/logcat.txt" | sort -u | paste -sd'|' -)"
-  grep -E "\( *(${pids:-0})\):" "$OUT/logcat.txt" | grep -vE 'Unpack|Copying' | cut -c1-300 | tail -250 || true
+  grep -E "\( *(${pids:-0})\):" "$OUT/logcat.txt" | grep -vE 'Unpack|Copying|SwiftShader|Compat|NOT COOL|db.migration|vulkan|System.err' | cut -c1-300 | tail -250 || true
 fi
 python3 "$HERE/smoke_report.py" "$OUT/studio-smoke/results.json"
