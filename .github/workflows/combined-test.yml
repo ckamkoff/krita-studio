@@ -96,7 +96,8 @@ jobs:
           adb shell input stylus swipe 960 2080 1700 2080 700   # on the test pad
           adb shell input stylus swipe 960 2250 1700 2250 700
           sleep 3; shot 06d-studio-panel-brush-pad
-          adb shell input tap 1384 80
+          adb shell input tap 1384 80       # back to all brushes, then closed
+          sleep 2; adb shell input tap 1384 80
           sleep 2; shot 06e-panel-closed
           adb shell screencap -p /sdcard/Pictures/my-paper.png   # something to import later
           adb shell input tap 1672 80       # Studio panel: paper and QuickShape
@@ -172,6 +173,7 @@ jobs:
           # small copies of the pictures, readable from the log
           for f in out/*.png; do
             case "$f" in
+              *brush-pad*) size=(-crop 1000x2500+848+0 +repage) ;;
               *studio-panel*) size=(-crop 800x1800+1048+0 +repage) ;;
               *on-paper*) size=(-crop 1000x1000+400+700 +repage) ;;
               *) size=(-resize 900x900) ;;
