@@ -84,7 +84,7 @@ jobs:
           if [ "${{ matrix.name }}" = trials ]; then
             adb root; sleep 3; adb connect "$ANDROID_SERIAL"
             adb shell am force-stop krita.studio
-            rc="$(adb shell find /data/user/0/krita.studio/ -name kritarc | tr -d '\r' | head -1)"; echo "settings: $rc"; adb shell id; [ -n "$rc" ] || { adb shell 'find /data/user/0/krita.studio/files /sdcard/Android/data/krita.studio -maxdepth 3; find /data /sdcard/ -name "krita*rc*"' | head -80; }
+            rc="$(adb shell find /data/user/0/krita.studio/ -name kritarc | tr -d '\r' | head -1)"; echo "settings: $rc"; adb shell id; [ -n "$rc" ] || { adb shell 'ls -la /data/user/0/krita.studio/files /data/user/0/krita.studio/files/settings; find /data/user/0 /storage/emulated/0 /data/media \( -name "*rc" -o -name "*.log" \)' | head -60; }
             for t in shortDisplayDelay unbufferedPen predictedOutline; do
               adb shell "sed -i 's/^switch_$t=.*//; s/^\[KritaStudioTuning\]/&\nswitch_$t=true/' $rc"
             done
