@@ -101,15 +101,20 @@ void KisStudioPaperPanel::slotLibraryChanged()
     if (!m_libraryLoaded) return;
     m_entries = KisStudioPaperLibrary::entries();
     m_papers.clear();
-    auto addRow = [this](const QString &name, bool imported) {
+    QHash<QString, QString> pictures; // keep only those of papers that still exist
+    for (const KisStudioPaperLibrary::Entry &entry : m_entries) {
+        if (m_pictures.contains(entry.fileName)) pictures.insert(entry.fileName, m_pictures.value(entry.fileName));
+    }
+    m_pictures = pictures;
+    auto addRow = [this](const QString &name, const QString &picture, bool imported) {
         QStandardItem *item = new QStandardItem;
         item->setData(name, NameRole);
-        item->setData(QString(), PictureRole);
+        item->setData(picture, PictureRole);
         item->setData(imported, ImportedRole);
         m_papers.appendRow(item);
     };
-    addRow(i18n("No paper"), false);
-    for (const KisStudioPaperLibrary::Entry &entry : m_entries) addRow(entry.name, entry.isImported);
+    addRow(i18n("No paper"), QString(), false);
+    for (const KisStudioPaperLibrary::Entry &entry : m_entries) addRow(entry.name, m_pictures.value(entry.fileName), entry.isImported);
     updateCurrent();
 
     // One picture at a time, so that the panel opens at once
@@ -119,6 +124,7 @@ void KisStudioPaperPanel::slotLibraryChanged()
 
 void KisStudioPaperPanel::slotNextPicture()
 {
+    while (m_nextPicture < m_entries.size() && m_pictures.contains(m_entries[m_nextPicture].fileName)) m_nextPicture++;
     if (m_nextPicture >= m_entries.size()) {
         m_pictureTimer.stop();
         return;
@@ -127,8 +133,10 @@ void KisStudioPaperPanel::slotNextPicture()
     QBuffer buffer(&png);
     buffer.open(QIODevice::WriteOnly);
     KisStudioPaperLibrary::sample(m_entries[m_nextPicture], pictureSize).save(&buffer, "PNG");
+    const QString picture = QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64());
+    m_pictures.insert(m_entries[m_nextPicture].fileName, picture);
     m_nextPicture++;
-    m_papers.item(m_nextPicture)->setData(QString("data:image/png;base64," + png.toBase64()), PictureRole);
+    m_papers.item(m_nextPicture)->setData(picture, PictureRole); // row 0 is "No paper"
 }
 
 void KisStudioPaperPanel::use(int row)

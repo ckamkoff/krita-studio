@@ -6,6 +6,7 @@
 #ifndef KISSTUDIOTOUCHPANELS_H
 #define KISSTUDIOTOUCHPANELS_H
 
+#include <QHash>
 #include <QPointer>
 #include <QStandardItemModel>
 #include <QTimer>
@@ -117,6 +118,7 @@ private:
     QStandardItemModel m_papers;
     bool m_libraryLoaded {false};
     int m_nextPicture {0};
+    QHash<QString, QString> m_pictures; ///< by file name
     QTimer m_pictureTimer;
     int m_current {0};
 };

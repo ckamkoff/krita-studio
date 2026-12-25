@@ -17,12 +17,13 @@
 const QString COMPOSITE_STUDIO_WATERCOLOR = "studio_watercolor_edge";
 const QString COMPOSITE_STUDIO_INK_WASH = "studio_ink_wash_edge";
 const QString COMPOSITE_STUDIO_PRINT = "studio_print_edge";
+const QString COMPOSITE_STUDIO_NEON = "studio_neon";
 
 /**
  * Blending modes for wet media, where pigment gathers along the edge of a
  * stroke while it dries.
  *
- * A brush in Wash mode collects the whole stroke before it is blended with the
+ * A brush in Clamp mode collects the whole stroke before it is blended with the
  * layer. The edge of that stroke is where its opacity falls from full to
  * nothing, so a curve over opacity is enough to find it: full opacity becomes
  * a thin body, the slope around it becomes a darker rim. A tip with a softer
@@ -93,6 +94,46 @@ public:
         const channels_type dried = scale<channels_type>(KoStudioWetEdge::dry<Paint>(scale<float>(srcAlpha)));
         return blend_op::template composeColorChannels<alphaLocked, allChannelFlags>(
             src, dried, dst, dstAlpha, maskAlpha, opacity, channelFlags);
+    }
+};
+
+/**
+ * Glowing tubes. The opacity of the stroke again says how far from its middle
+ * a pixel is: white in the middle, the paint's color around it, then a halo.
+ * Lines that cross within one stroke keep their white core.
+ */
+template<class Traits, typename BlendingPolicy>
+class KoStudioNeonOp : public KoCompositeOpBase<Traits, KoStudioNeonOp<Traits, BlendingPolicy>>
+{
+    typedef KoCompositeOpBase<Traits, KoStudioNeonOp<Traits, BlendingPolicy>> base_class;
+    typedef typename Traits::channels_type channels_type;
+    typedef KoCompositeOpGenericSC<Traits, &cfStudioPlainPaint<channels_type>, BlendingPolicy> blend_op;
+
+public:
+    KoStudioNeonOp(const KoColorSpace *cs, const QString &id)
+        : base_class(cs, id, KoCompositeOp::categoryMix())
+    {
+    }
+
+    template<bool alphaLocked, bool allChannelFlags>
+    inline static channels_type composeColorChannels(const channels_type *src, channels_type srcAlpha,
+                                                     channels_type *dst, channels_type dstAlpha,
+                                                     channels_type maskAlpha, channels_type opacity,
+                                                     const QBitArray &channelFlags)
+    {
+        using namespace Arithmetic;
+        const float a = scale<float>(srcAlpha);
+        const channels_type white = scale<channels_type>(KoStudioWetEdge::step(0.74f, 0.93f, a));
+        const channels_type glow = scale<channels_type>(a * (0.55f + 0.45f * KoStudioWetEdge::step(0.35f, 0.7f, a)));
+
+        channels_type light[Traits::channels_nb];
+        for (qint32 i = 0; i < qint32(Traits::channels_nb); ++i) {
+            light[i] = i == Traits::alpha_pos ? src[i]
+                : BlendingPolicy::fromAdditiveSpace(
+                      lerp(BlendingPolicy::toAdditiveSpace(src[i]), unitValue<channels_type>(), white));
+        }
+        return blend_op::template composeColorChannels<alphaLocked, allChannelFlags>(
+            light, glow, dst, dstAlpha, maskAlpha, opacity, channelFlags);
     }
 };
 

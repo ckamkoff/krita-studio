@@ -303,7 +303,7 @@ class Tool:
             name, spacing, angle = self.image_tip
             data, width, light = tips[name]
             animated = data.startswith(b"studio")  # several tips in one file, see gih()
-            kind, file = ("gih_brush", f"studio_{name}.gih") if animated else ("png_brush", f"studio_{name}.png")
+            kind, file = ("gbr_brush", f"studio_{name}.gih") if animated else ("png_brush", f"studio_{name}.png")
             s["brush_definition"] = (
                 f'<Brush type="{kind}" BrushVersion="2" filename="{file}" '
                 f'md5sum="{hashlib.md5(data).hexdigest()}" scale="{self.size / width:g}" spacing="{spacing:g}" '

@@ -28,6 +28,9 @@ The test `tools` checks the drawing tools made by `drawing-tools/make_tools.py`:
 every group is there, every tool paints, paint markers cover, alcohol markers
 build up only where strokes cross, and pencils follow the paper and the tilt.
 
+`styles` does the same for `drawing-tools/make_styles.py`, and checks the paper
+colors and "Color the background like this paper".
+
 `draw` paints pictures from a list of strokes instead of testing. It is how the
 thumbnails and sample sheets in `drawing-tools/` are made:
 
@@ -36,3 +39,8 @@ thumbnails and sample sheets in `drawing-tools/` are made:
       KRITA_STUDIO_SELFTEST_DRAW=$PWD/jobs.json xvfb-run krita --nosplash
     drawing-tools/make_pictures.py adopt /tmp/out
     drawing-tools/make_tools.py
+
+For the art style tools use `style_pictures.py` and `make_styles.py` instead.
+`style_scenes.py jobs.json` writes eight small pictures in different styles.
+Start with an empty output folder: frames that are already there make Krita ask
+before it overwrites them, and the test waits for an answer.

@@ -1,18 +1,18 @@
-From bc005baa1646b79f5f7753eb52bd7bb5376178c6 Mon Sep 17 00:00:00 2001
-From: Krita Studio <noreply@anthropic.com>
+From f8a8a99091dca095de39cfb952debaa4dd1b7dc9 Mon Sep 17 00:00:00 2001
+From: Krita Studio <noreply@github.com>
 Date: Fri, 25 Dec 2026 21:53:42 +0000
-Subject: [PATCH] Blending modes for watercolor, ink wash and print edges
+Subject: [PATCH 90/91] Blending modes for watercolor, ink wash and print edges
 
-Watercolor Edge, Ink Wash Edge and Printed Edge. The code is in
+Watercolor Edge, Ink Wash Edge, Printed Edge and Neon Tube. The code is in
 studio-src/libs/pigment/compositeops/KoStudioWetEdgeOps.h; this registers it.
 Used by the brushes of drawing-tools/make_styles.py.
 ---
- libs/pigment/KoCompositeOpRegistry.cpp     |  4 ++++
- libs/pigment/compositeops/KoCompositeOps.h | 16 ++++++++++++++++
- 2 files changed, 20 insertions(+)
+ libs/pigment/KoCompositeOpRegistry.cpp     |  5 ++++
+ libs/pigment/compositeops/KoCompositeOps.h | 27 ++++++++++++++++++++++
+ 2 files changed, 32 insertions(+)
 
 diff --git a/libs/pigment/KoCompositeOpRegistry.cpp b/libs/pigment/KoCompositeOpRegistry.cpp
-index e667bfa..74ab385 100644
+index e667bfa..e758a66 100644
 --- a/libs/pigment/KoCompositeOpRegistry.cpp
 +++ b/libs/pigment/KoCompositeOpRegistry.cpp
 @@ -13,6 +13,7 @@
@@ -23,18 +23,19 @@ index e667bfa..74ab385 100644
  
  #include "kis_assert.h"
  #include "DebugPigment.h"
-@@ -110,6 +111,9 @@ KoCompositeOpRegistry::KoCompositeOpRegistry()
+@@ -110,6 +111,10 @@ KoCompositeOpRegistry::KoCompositeOpRegistry()
      m_map.insert(m_categories[6], koidCompositeOverStatic());
      m_map.insert(m_categories[6], KoID(COMPOSITE_BEHIND          ,  i18nc("Blending mode - Behind", "Behind")));
      m_map.insert(m_categories[6], KoID(COMPOSITE_GREATER         ,  i18nc("Blending mode - Greater", "Greater")));
 +    m_map.insert(m_categories[6], KoID(COMPOSITE_STUDIO_WATERCOLOR, i18nc("Blending mode - Watercolor Edge", "Watercolor Edge")));
 +    m_map.insert(m_categories[6], KoID(COMPOSITE_STUDIO_INK_WASH, i18nc("Blending mode - Ink Wash Edge", "Ink Wash Edge")));
 +    m_map.insert(m_categories[6], KoID(COMPOSITE_STUDIO_PRINT, i18nc("Blending mode - Printed Edge", "Printed Edge")));
++    m_map.insert(m_categories[6], KoID(COMPOSITE_STUDIO_NEON, i18nc("Blending mode - Neon Tube", "Neon Tube")));
      m_map.insert(m_categories[6], KoID(COMPOSITE_OVERLAY         ,  i18nc("Blending mode - Overlay", "Overlay")));
      m_map.insert(m_categories[6], KoID(COMPOSITE_LAMBERT_LIGHTING, i18nc("Blending mode - Lambert Lighting (Linear)", "Lambert Lighting (Linear)")));
      m_map.insert(m_categories[6], KoID(COMPOSITE_LAMBERT_LIGHTING_GAMMA_2_2, i18nc("Blending mode - Lambert Lighting (Gamma 2.2)", "Lambert Lighting (Gamma 2.2)")));
 diff --git a/libs/pigment/compositeops/KoCompositeOps.h b/libs/pigment/compositeops/KoCompositeOps.h
-index e3f78e8..2d319c6 100644
+index e3f78e8..e346524 100644
 --- a/libs/pigment/compositeops/KoCompositeOps.h
 +++ b/libs/pigment/compositeops/KoCompositeOps.h
 @@ -26,6 +26,7 @@
@@ -45,7 +46,7 @@ index e3f78e8..2d319c6 100644
  #include "compositeops/KoCompositeOpMarker.h"
  #include "compositeops/KoAlphaDarkenParamsWrapper.h"
  #include "compositeops/KoColorSpaceBlendingPolicy.h"
-@@ -163,6 +164,17 @@ struct AddGeneralOps<Traits, true>
+@@ -163,6 +164,27 @@ struct AddGeneralOps<Traits, true>
          }
       }
  
@@ -60,16 +61,27 @@ index e3f78e8..2d319c6 100644
 +        cs->addCompositeOp(new KoStudioWetEdgeOp<Traits, func, KoAdditiveBlendingPolicy<Traits>, Paint>(cs, id));
 +     }
 +
++     static void addNeon(KoColorSpace* cs, const QString& id) {
++        if constexpr (std::is_base_of_v<KoCmykTraits<typename Traits::channels_type>, Traits>) {
++            if (useSubtractiveBlendingForCmykColorSpaces()) {
++                cs->addCompositeOp(new KoStudioNeonOp<Traits, KoSubtractiveBlendingPolicy<Traits>>(cs, id));
++                return;
++            }
++        }
++        cs->addCompositeOp(new KoStudioNeonOp<Traits, KoAdditiveBlendingPolicy<Traits>>(cs, id));
++     }
++
       template<typename Functor>
       static void add(KoColorSpace* cs, const QString& id, const QString& category) {
           if constexpr (std::is_base_of_v<KoCmykTraits<typename Traits::channels_type>, Traits>) {
-@@ -207,6 +219,10 @@ struct AddGeneralOps<Traits, true>
+@@ -207,6 +229,11 @@ struct AddGeneralOps<Traits, true>
              cs->addCompositeOp(new KoCompositeOpGreater<Traits, KoAdditiveBlendingPolicy<Traits>>(cs));
           }
  
 +         addWetEdge<&cfMultiply<Arg>, KoStudioWetEdge::Watercolor>(cs, COMPOSITE_STUDIO_WATERCOLOR);
 +         addWetEdge<&cfMultiply<Arg>, KoStudioWetEdge::InkWash>(cs, COMPOSITE_STUDIO_INK_WASH);
 +         addWetEdge<&cfStudioPlainPaint<Arg>, KoStudioWetEdge::Print>(cs, COMPOSITE_STUDIO_PRINT);
++         addNeon(cs, COMPOSITE_STUDIO_NEON);
 +
           add<CFOverlay<Arg>        >(cs, COMPOSITE_OVERLAY       , KoCompositeOp::categoryMix());
           add<CFGrainMerge<Arg>     >(cs, COMPOSITE_GRAIN_MERGE   , KoCompositeOp::categoryMix());

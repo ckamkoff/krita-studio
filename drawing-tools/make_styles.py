@@ -28,7 +28,7 @@ from make_tools import (ALONG, CLAMP, HEIGHT_PS, LINEAR, LINEAR_HEIGHT_PS, MULTI
 BUNDLE = os.path.join(base.HERE, "../studio-src/krita/data/bundles/Krita_Studio_Art_Styles.bundle")
 HARD_MIX_SOFTER = 11  # crisp: paint covers the grain that is higher than 1 - 1.5 * strength
 
-WATERCOLOR, INK_WASH, PRINT = "studio_watercolor_edge", "studio_ink_wash_edge", "studio_print_edge"
+WATERCOLOR, INK_WASH, PRINT, NEON = "studio_watercolor_edge", "studio_ink_wash_edge", "studio_print_edge", "studio_neon"
 
 # ------------------------------------------------------------------- tips
 
@@ -80,19 +80,27 @@ def reed(r):
 
 
 def drops(r):
-    """Flicked drops, from specks to blots with tails"""
+    """Flicked ink: specks, round blots, and a few that ran out into a thin tail"""
     out = []
     x, y = grid(180)
     for _ in range(12):
         paint = np.zeros_like(x)
-        for k in range(r.integers(4, 11)):
-            size = 0.02 + 0.2 * r.random() ** 3.2
-            a, far = r.uniform(0, 2 * np.pi), r.uniform(0, 0.72)
+        ragged_edge = 0.07 * patch(r, 180, 180, 22)
+        for k in range(r.integers(5, 13)):
+            size = 0.014 + 0.17 * r.random() ** 3.4
+            a, far = r.uniform(0, 2 * np.pi), r.uniform(0, 0.68)
             dx, dy = x - far * np.cos(a), y - far * np.sin(a)
             along, across = dx * np.cos(a) + dy * np.sin(a), -dx * np.sin(a) + dy * np.cos(a)
-            tail = np.where(along > 0, 1 + r.uniform(0, 1.1) * (size > 0.05), 1)
-            d = np.hypot(along / tail, across * (1 + 0.6 * np.clip(along / size, 0, 1.5) * (tail > 1))) / size
-            paint = np.maximum(paint, 1 - smooth(d, 1 - min(0.5, 0.035 / size), 1 + min(0.5, 0.02 / size)))
+            d = np.hypot(along / r.uniform(1, 1.35), across) / size + ragged_edge
+            soft = 0.012 / size
+            blot = 1 - smooth(d, 1 - soft, 1 + soft)
+            if size > 0.05 and r.random() < 0.45:    # tail that ends in its own small drop
+                length = size * r.uniform(1.7, 2.6)
+                width = size * (0.1 + 0.55 * np.clip(1 - along / length, 0, 1) ** 2.5)
+                tail = (along > 0) * (along < length) * (1 - smooth(np.abs(across) - width, -0.008, 0.008))
+                end = 1 - smooth(np.hypot(along - length, across) - size * 0.2, -0.008, 0.008)
+                blot = np.maximum(blot, np.maximum(tail, end))
+            paint = np.maximum(paint, blot)
         out.append(grey_tip(paint))
     return out
 
@@ -134,8 +142,8 @@ def loaded(r):
     """Flat brush with ink on one side and water on the other"""
     x, y = grid(80, 320)
     d = box(x * 0.25, y, 0.23, 0.96, 0.1)
-    load = 0.1 + 0.9 * (1 - smooth(y + 0.08 * patch(r, 1, 320, 40, 0.6), -0.85, 0.8))
-    return grey_tip((1 - smooth(d, -0.05, 0.0)) * load * np.clip(0.95 + 0.07 * patch(r, 1, 320, 9, 0.6), 0, 1))
+    water = smooth(y + 0.1 * patch(r, 1, 320, 40, 0.6), -0.75, 0.95) + 0.05 * patch(r, 1, 320, 9, 0.6)
+    return light_tip(1 - smooth(d, -0.05, 0.0), 0.84 * np.clip(water, 0, 1))
 
 
 def hairs(r):
@@ -216,12 +224,11 @@ def glitter(r):
 
 
 def neon(r):
-    """Slice of a glowing tube: white core, colour around it, halo"""
-    x, y = grid(24, 300)
-    d = np.abs(y)
-    alpha = np.maximum(1 - smooth(d, 0.12, 0.2), 0.55 * np.exp(-(d / 0.36) ** 2) * (1 - smooth(d, 0.7, 1.0)))
-    light = 0.96 * (1 - smooth(d, 0.03, 0.13)) + 0.12 * (1 - smooth(d, 0.12, 0.3))
-    return light_tip(alpha * (1 - smooth(np.abs(x), 0.5, 1.0)), light)
+    """Round glow; the Neon Tube blending mode turns it into core, color and halo"""
+    x, y = grid(260)
+    d = np.hypot(x, y)
+    glow = 1 - np.exp(-3.0 * np.exp(-(d / 0.16) ** 2)) + 0.13 * np.exp(-(d / 0.45) ** 2)
+    return grey_tip(glow * (1 - smooth(d, 0.75, 1.0)))
 
 
 def stitch(r):
@@ -404,8 +411,8 @@ def styles():
         Tool(LINES, "u6", "Ink splatter", "flicked drops", "drops", 170, spacing=0.55,
              options=[TURN, scatter(0.55), option("Size", 1.0, pressure="0,0.35;1,1;", fuzzy="0,0.45;1,1;")]),
         Tool(LINES, "u7", "Spider web", "threads join lines that come close", disc(150, 0.9, spacing=0.1), 150, engine="sketchbrush",
-             mode=BUILD_UP, opacity=0.34, options=[size("0,0.5;1,1;"), option("Line width", 1.0), option("Offset scale", 1.0), option("Density", 1.0)],
-             extra={"Sketch/lineWidth": 1, "Sketch/offset": 30.0, "Sketch/probability": 0.5, "Sketch/simpleMode": True, "Sketch/makeConnection": True,
+             mode=BUILD_UP, opacity=0.6, options=[size("0,0.5;1,1;"), option("Line width", 1.0), option("Offset scale", 1.0), option("Density", 1.0)],
+             extra={"Sketch/lineWidth": 1, "Sketch/offset": 30.0, "Sketch/probability": 0.8, "Sketch/simpleMode": True, "Sketch/makeConnection": True,
                     "Sketch/magnetify": True, "Sketch/randomRGB": False, "Sketch/randomOpacity": False, "Sketch/distanceDensity": True,
                     "Sketch/distanceOpacity": False, "Sketch/antiAliasing": True}),
 
@@ -414,8 +421,8 @@ def styles():
         Tool(SUMI, "v2", "Dry sumi", "split hairs, flying white", "hairs", 110, spacing=0.02, grain="coarse_tooth", grain_scale=0.8,
              grain_mode=LINEAR_HEIGHT_PS, grip=reach(0.09, 0.15, 0.4), grain_contrast=0.7,
              options=[size("0,0.35;0.5,0.75;1,1;", True), ROTATE]),
-        Tool(SUMI, "v3", "Half-loaded", "dark on one side, water on the other", "loaded", 120, spacing=0.02, mode=WASH, blend="multiply",
-             opacity=0.95, options=[size("0,0.35;0.5,0.75;1,1;", True), ROTATE]),
+        Tool(SUMI, "v3", "Half-loaded", "dark on one side, water on the other", "loaded", 120, spacing=0.02, own_texture=True, blend="multiply",
+             options=[size("0,0.35;0.5,0.75;1,1;", True), ROTATE]),
         Tool(SUMI, "v4", "Pale wash", "thin gray layers for distance and mist", "bloom", 170, spacing=0.04, blend="multiply", opacity=0.2,
              options=[size("0,0.4;1,1;"), TURN]),
 
@@ -452,8 +459,7 @@ def styles():
              options=[TURN, scatter(0.12), size("0,0.5;1,1;")]),
         Tool(EFFECTS, "y2", "Glitter", "loose flakes that flash", "glitter", 120, spacing=0.3, own_texture=True,
              options=[TURN, scatter(0.4), size("0,0.6;1,1;"), option("h", 0.03, fuzzy=LINEAR)]),
-        Tool(EFFECTS, "y3", "Neon tube", "white core and glow; use it on dark", "neon", 90, spacing=0.03, own_texture=True,
-             options=[option("Rotation", 1.0, drawingangle=(LINEAR, ' fanCornersEnabled="1" fanCornersStep="6" angleOffset="0" lockedAngleMode="0"'))]),
+        Tool(EFFECTS, "y3", "Neon tube", "white core and glow; use it on dark", "neon", 130, spacing=0.04, own_texture=True, blend=NEON),
         Tool(EFFECTS, "y4", "Embroidery", "one stitch after the other", "stitch", 46, spacing=1.06, own_texture=True, options=[ROTATE]),
         Tool(EFFECTS, "y5", "Leaves", "scattered, each a little different", "leaf", 70, spacing=0.42, own_texture=True,
              options=[TURN, scatter(0.8), option("Size", 1.0, pressure="0,0.4;1,1;", fuzzy="0,0.55;1,1;"),

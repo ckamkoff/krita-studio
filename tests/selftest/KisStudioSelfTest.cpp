@@ -62,6 +62,7 @@
 #include <kis_coordinates_converter.h>
 #include <kis_image.h>
 #include <kis_paint_device.h>
+#include <kis_paint_layer.h>
 #include <tool/kis_figure_painting_tool_helper.h>
 #include <kundo2stack.h>
 
@@ -102,6 +103,7 @@ private Q_SLOTS:
         if (want("brushes")) testBrushImport();
         if (want("exchange")) testExchange();
         if (want("tools")) testDrawingTools();
+        if (want("styles")) testStyles();
         if (only.contains("draw")) drawPictures(qEnvironmentVariable("KRITA_STUDIO_SELFTEST_DRAW"));
 
         log(m_failures ? QString("%1 FAILED").arg(m_failures) : QString("ALL PASSED"));
@@ -353,7 +355,7 @@ private:
         docker->move(1180, 40);
         wait(500);
         QListWidget *list = docker->findChild<QListWidget *>();
-        check(list && list->count() == 13, QString("12 papers and none in the list: %1").arg(list ? list->count() : -1));
+        check(list && list->count() == 35, QString("34 papers and none in the list: %1").arg(list ? list->count() : -1));
         if (!list) return;
         QListWidgetItem *item = list->item(4);
         list->scrollToItem(item);
@@ -1140,6 +1142,10 @@ const QImage lineImage = picture();
             if (job.contains("paper")) {
                 KisStudioPaper p = paper(job["paper"].toString());
                 p.tooth = job["tooth"].toDouble(1.0);
+                p.scale = job["scale"].toDouble(1.0);
+                p.shadow = job["shadow"].toDouble();
+                p.highlight = job["highlight"].toDouble();
+                p.includeInExport = true;
                 KisStudioPaper::setForImage(image(), p);
             }
             for (const QJsonValue &v : job["strokes"].toArray()) {
@@ -1163,7 +1169,12 @@ const QImage lineImage = picture();
             // the paper shows where something was erased
             QImage result(image()->bounds().size(), QImage::Format_RGB32);
             result.fill(QColor(job["bg"].toString("#ffffff")));
-            QPainter(&result).drawImage(0, 0, picture());
+            KisImageSP finished = image()->clone(true);
+            finished->addAnnotation(new KisAnnotation("krita_studio_paper", "Paper", KisStudioPaper::forImage(image()).toByteArray()));
+            KisStudioPaper::addToImageForExport(finished);
+            finished->refreshGraphAsync();
+            finished->waitForDone();
+            QPainter(&result).drawImage(0, 0, finished->projection()->convertToQImage(nullptr, image()->bounds()));
             result.save(m_out + "/" + job["out"].toString());
         }
     }
@@ -1278,6 +1289,127 @@ const QImage lineImage = picture();
         check(qAbs(m) < 0.1, QString("paint marker stays solid on paper -> %1").arg(m, 0, 'f', 2));
         picture().save(m_out + "/tools-on-paper.png");
         KisStudioPaper::setForImage(image(), KisStudioPaper());
+    }
+
+    /// The second bundle, papers with a colour, and strokes that dry with a rim
+    void testStyles()
+    {
+        QStringList names;
+        KisTagModel tags(ResourceType::PaintOpPresets);
+        for (const QString &group : {"Printmaking", "Hatch, scratch", "Ink wash", "Watercolor", "Thick paint", "Effects"}) {
+            KisTagResourceModel model(ResourceType::PaintOpPresets);
+            QVector<KisTagSP> wanted;
+            for (int i = 0; i < tags.rowCount(); i++) {
+                const KisTagSP tag = tags.tagForIndex(tags.index(i, 0));
+                if (tag && tag->url() == group) wanted << tag;
+            }
+            model.setTagsFilter(wanted);
+            check(!wanted.isEmpty() && model.rowCount() > 0, QString("group %1 has %2 tools").arg(group).arg(model.rowCount()));
+            for (int i = 0; i < model.rowCount(); i++) names << model.data(model.index(i, KisAbstractResourceModel::Name), Qt::DisplayRole).toString();
+        }
+        check(names.size() == 38, QString("%1 style tools").arg(names.size()));
+
+        newDocument(900, 700);
+        auto clear = [&](const QColor &color) {
+            image()->barrierLock();
+            viewManager()->activeDevice()->fill(image()->bounds(), KoColor(color, image()->colorSpace()));
+            image()->unlock();
+            viewManager()->activeNode()->setDirty();
+            settle();
+        };
+        for (const QString &name : names) {
+            clear(Qt::white);
+            if (!pickTool(name, QColor(40, 60, 90))) {
+                check(false, "no tool " + name);
+                continue;
+            }
+            settle();
+            const QImage before = picture();
+            paintWith(bar(100, 800, 350, 0.3, 1));
+            settle();
+            wait(300);
+            const QImage after = picture();
+            int changed = 0;
+            for (int x = 0; x < 900; x++) {
+                for (int y = 200; y < 500; y++) changed += before.pixel(x, y) != after.pixel(x, y);
+            }
+            check(changed > 600, QString("%1 paints (%2 pixels)").arg(name).arg(changed));
+        }
+
+        // watercolor: the rim is darker than the middle, and a second stroke over it darkens like a glaze
+        clear(Qt::white);
+        pickTool("w1) Round water brush", QColor(40, 90, 170), 160);
+        paintWith(bar(100, 800, 200, 1, 1));
+        settle();
+        const QImage once = picture();
+        const qreal middle = grey(once, QRect(300, 190, 300, 20));
+        qreal rim = 255;
+        for (int y = 100; y < 160; y += 2) rim = qMin(rim, grey(once, QRect(300, y, 300, 2)));
+        check(rim < middle - 25 && middle < 235, QString("watercolor dries with an edge: middle %1, rim %2").arg(middle).arg(rim));
+        paintWith(bar(100, 800, 200, 1, 1));
+        settle();
+        const qreal glaze = grey(picture(), QRect(300, 190, 300, 20));
+        check(glaze < middle - 12, QString("second wash glazes: %1 -> %2").arg(middle).arg(glaze));
+        const int steps = undoStack()->count();
+        viewManager()->document()->undoStack()->undo();
+        settle();
+        check(steps > 0 && qAbs(grey(picture(), QRect(300, 190, 300, 20)) - middle) < 1, "undo takes the second wash away");
+
+        // press harder on a screen for bigger dots
+        clear(Qt::white);
+        pickTool("t6) Dot screen", Qt::black);
+        paintWith(bar(100, 800, 200, 0.1, 0.1));
+        paintWith(bar(100, 800, 500, 0.95, 0.95));
+        settle();
+        const qreal light = grey(picture(), QRect(200, 180, 400, 40)), dark = grey(picture(), QRect(200, 480, 400, 40));
+        check(light > 170 && light < 250 && dark < 90, QString("dot screen: light %1, firm %2").arg(light).arg(dark));
+
+        // every paper that comes with the app names its colour, and gives it to the background
+        int papers = 0, coloured = 0;
+        for (const KisStudioPaperLibrary::Entry &entry : KisStudioPaperLibrary::entries()) {
+            if (entry.isImported) continue;
+            KisStudioPaper p;
+            p.imageData = KisStudioPaperLibrary::load(entry);
+            papers++;
+            coloured += p.color().isValid();
+        }
+        check(papers == 34 && coloured == papers, QString("%1 papers, %2 with a color").arg(papers).arg(coloured));
+
+        newDocument(300, 300);
+        const KisStudioPaper kraft = paper("kraft");
+        KisStudioPaper::setForImage(image(), kraft);
+        const int layers = image()->root()->childCount();
+        check(KisStudioPaper::colorBackground(image()), "paper colors the background");
+        settle();
+        check(picture().pixelColor(150, 150) == kraft.color() && int(image()->root()->childCount()) == layers, "an empty background layer is recolored");
+        undoStack()->undo();
+        settle();
+        check(picture().pixelColor(150, 150) == QColor(Qt::white), "undo makes it white again");
+        pickTool("p2) Fineliner", Qt::black);
+        paintWith(bar(50, 250, 150, 1, 1));
+        settle();
+        KisStudioPaper::colorBackground(image());
+        settle();
+        check(int(image()->root()->childCount()) == layers + 1 && picture().pixelColor(150, 40) == QColor(Qt::white),
+              QString("a layer with a drawing stays as it is, the color goes below it: %1 layers, %2, line %3")
+                  .arg(image()->root()->childCount()).arg(picture().pixelColor(150, 40).name(), picture().pixelColor(150, 150).name()));
+        undoStack()->undo();
+        settle();
+        check(int(image()->root()->childCount()) == layers && picture().pixelColor(150, 40) == QColor(Qt::white), "undo removes that layer");
+        undoStack()->undo(); // the line
+        KisPaintLayerSP above = new KisPaintLayer(image(), "above", OPACITY_OPAQUE_U8);
+        above->paintDevice()->fill(QRect(0, 0, 50, 50), KoColor(Qt::black, image()->colorSpace()));
+        image()->addNode(above, image()->root());
+        above->setDirty(image()->bounds());
+        settle();
+        KisStudioPaper::colorBackground(image());
+        settle();
+        check(picture().pixelColor(150, 40) == kraft.color() && picture().pixelColor(20, 20) == QColor(Qt::black), "an empty background is recolored below other layers");
+        undoStack()->undo();
+        settle();
+        check(picture().pixelColor(150, 40) == QColor(Qt::white), "and undone");
+        KisStudioPaper::setForImage(image(), KisStudioPaper());
+        check(!KisStudioPaper::colorBackground(image()), "no paper, no color");
     }
 
     void testBrushImport()

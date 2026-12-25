@@ -1,0 +1,45 @@
+From e51d01e8fcae79de9ff37280f1851dce263e99ff Mon Sep 17 00:00:00 2001
+From: Krita Studio <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 22:32:48 +0000
+Subject: [PATCH 91/91] The first dab of a stroke follows the stroke
+
+It used the direction in which the pen hovered before it touched the canvas,
+which left a stray mark at the start with wide and flat tips.
+---
+ libs/image/brushengine/kis_paintop_utils.h | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/libs/image/brushengine/kis_paintop_utils.h b/libs/image/brushengine/kis_paintop_utils.h
+index 7f58962..b61b6ab 100644
+--- a/libs/image/brushengine/kis_paintop_utils.h
++++ b/libs/image/brushengine/kis_paintop_utils.h
+@@ -7,6 +7,8 @@
+ #ifndef __KIS_PAINTOP_UTILS_H
+ #define __KIS_PAINTOP_UTILS_H
+ 
++#include <cmath>
++
+ #include "kis_global.h"
+ #include "kis_paint_information.h"
+ #include "kis_distance_information.h"
+@@ -61,6 +63,17 @@ void paintLine(PaintOp &op,
+     QPointF end = pi2.pos();
+     qreal endTime = pi2.currentTime();
+ 
++    /**
++     * Krita Studio: the first dab of a stroke points where the stroke goes.
++     * Until now it had the direction in which the pen hovered before it
++     * touched the canvas, which left a stray mark with wide and flat tips.
++     */
++    if (!currentDistance->isStarted() && end != pi1.pos()) {
++        const QPointF back = pi1.pos() - end;
++        const qreal length = std::hypot(back.x(), back.y());
++        currentDistance->overrideLastValues(pi1.pos() + back / length, std::atan2(-back.y(), -back.x()));
++    }
++
+     KisPaintInformation pi = pi1;
+     qreal t = 0.0;
+ 
+-- 
+2.43.0
+

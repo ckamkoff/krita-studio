@@ -393,7 +393,8 @@ bool KisStudioPaper::colorBackground(KisImageSP image)
     image->waitForDone();
     const bool recolor = layer && !layer->isAnimated() && isPlain(layer->paintDevice(), image->bounds());
 
-    KisProcessingApplicator applicator(image, recolor ? KisNodeSP(layer) : image->root(), KisProcessingApplicator::NONE,
+    // With a node, the applicator repaints that node and holds back everybody else's updates, also those of the added layer
+    KisProcessingApplicator applicator(image, recolor ? KisNodeSP(layer) : KisNodeSP(), KisProcessingApplicator::NONE,
                                        KisImageSignalVector(), kundo2_i18n("Paper Color"));
     if (recolor) {
         applicator.applyCommand(new FillLayerCommand(layer->paintDevice(), KoColor(paper.color(), layer->paintDevice()->colorSpace())));
