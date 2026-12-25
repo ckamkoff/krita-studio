@@ -121,7 +121,7 @@ T
   (cd "$WORK/pyqt5" && "$hostpy" "$REPO_ROOT/python/build_pyqt5.py" \
       "$tc/$HOST$PY_API_LEVEL-clang++" "$PREFIX/include" -- \
       --confirm-license --no-designer-plugin --no-qml-plugin --no-dbus-python --no-tools \
-      --no-distinfo --no-make --qmake "$WORK/qmake/qmake" --android-abi "$STUDIO_ABI" \
+      --no-make --qmake "$WORK/qmake/qmake" --android-abi "$STUDIO_ABI" \
       --target-dir "$site" "${enable[@]}" \
       --qmake-setting "INCLUDEPATH += $inc" \
       --qmake-setting "DEFINES += __BIONIC_NO_PAGE_SIZE_MACRO" \
