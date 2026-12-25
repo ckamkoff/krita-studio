@@ -126,8 +126,8 @@ T
       --qmake-setting "INCLUDEPATH += $inc" \
       --qmake-setting "DEFINES += __BIONIC_NO_PAGE_SIZE_MACRO" \
       --qmake-setting "LIBS += ${ldflags[*]}")
-  make -C "$WORK/pyqt5/build" -j"$JOBS" >"$WORK/pyqt-make.log" 2>&1 \
-    || { grep -n -m20 -E 'error|Error' "$WORK/pyqt-make.log" >&2; tail -60 "$WORK/pyqt-make.log" >&2; exit 1; }
+  make -k -C "$WORK/pyqt5/build" -j"$JOBS" >"$WORK/pyqt-make.log" 2>&1 \
+    || { grep -E ' error: |undefined symbol' "$WORK/pyqt-make.log" | sort -u | head -60 >&2; tail -60 "$WORK/pyqt-make.log" >&2; exit 1; }
   make -C "$WORK/pyqt5/build" install >"$WORK/pyqt-install.log" 2>&1 \
     || { tail -60 "$WORK/pyqt-install.log" >&2; exit 1; }
   ls -la "$site/PyQt5"

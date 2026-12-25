@@ -13,6 +13,7 @@ import subprocess
 import sys
 
 from pyqtbuild import PyQtBindings
+from sipbuild import Project
 
 compiler, qt_include = sys.argv[1:3]
 assert sys.argv[3] == "--"
@@ -49,7 +50,7 @@ def defined_macros(header):
     dirs = [qt_include] + [
         os.path.join(qt_include, d) for d in
         ("QtCore", "QtGui", "QtWidgets", "QtNetwork", "QtPrintSupport")]
-    cmd = [compiler, "-std=c++17", "-x", "c++", "-dM", "-E", "-"]
+    cmd = [compiler, "-fPIC", "-std=c++17", "-x", "c++", "-dM", "-E", "-"]
     cmd += ["-I" + d for d in dirs]
     out = subprocess.run(cmd, input=f"#include <{header}>\n", text=True,
                          check=True, stdout=subprocess.PIPE).stdout
@@ -72,7 +73,16 @@ def is_buildable(self):
     return True
 
 
+def update_buildable_bindings(self):
+    # sip-build skips the questions for modules named with --enable, and would
+    # then compile features KDE's Qt does not have (desktop OpenGL).
+    for b in list(self.bindings.values()):
+        if not b.is_buildable():
+            sys.exit(f"{b.name}: cannot be built against this Qt")
+
+
 PyQtBindings.is_buildable = is_buildable
+Project.update_buildable_bindings = update_buildable_bindings
 
 from sipbuild.tools.build import main  # noqa: E402
 
