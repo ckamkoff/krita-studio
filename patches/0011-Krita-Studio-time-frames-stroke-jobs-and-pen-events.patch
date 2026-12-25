@@ -1,0 +1,104 @@
+From 889aa767a7ef9b9917ff87be174dda860989093c Mon Sep 17 00:00:00 2001
+From: Krita Studio <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 06:14:05 +0000
+Subject: [PATCH 11/14] Krita Studio: time frames, stroke jobs and pen events
+
+For Android's performance hints and the measurements in the settings page.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ libs/image/kis_update_job_item.h      | 5 +++++
+ libs/ui/input/kis_input_manager.cpp   | 4 ++++
+ libs/ui/opengl/kis_opengl_canvas2.cpp | 3 +++
+ 3 files changed, 12 insertions(+)
+
+diff --git a/libs/image/kis_update_job_item.h b/libs/image/kis_update_job_item.h
+index c1339d6..e289a1e 100644
+--- a/libs/image/kis_update_job_item.h
++++ b/libs/image/kis_update_job_item.h
+@@ -18,6 +18,7 @@
+ #include "kis_async_merger.h"
+ #include "kis_updater_context.h"
+ #include <KoAlwaysInline.h>
++#include <KisStudioPerf.h>
+ 
+ //#define DEBUG_JOBS_SEQUENCE
+ 
+@@ -80,6 +81,9 @@ private:
+                 m_updaterContext->m_exclusiveJobLock.lockForRead();
+             }
+ 
++            {
++            const KisStudioPerf::JobTimer studioJobTimer;
++
+             if(m_atomicType == Type::MERGE) {
+                 runMergeJob();
+             } else {
+@@ -100,6 +104,7 @@ private:
+                     m_runnableJob->run();
+                 }
+             }
++            }
+ 
+             setDone();
+ 
+diff --git a/libs/ui/input/kis_input_manager.cpp b/libs/ui/input/kis_input_manager.cpp
+index 78655f9..718b8d3 100644
+--- a/libs/ui/input/kis_input_manager.cpp
++++ b/libs/ui/input/kis_input_manager.cpp
+@@ -52,6 +52,7 @@
+ #include "kis_extended_modifiers_mapper.h"
+ #include "kis_input_manager_p.h"
+ #include "kis_algebra_2d.h"
++#include <KisStudioPerf.h>
+ #include "config-qt-patches-present.h"
+ 
+ 
+@@ -639,6 +640,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
+     case QEvent::TabletPress: {
+         d->debugEvent<QTabletEvent, false>(event);
+         QTabletEvent *tabletEvent = static_cast<QTabletEvent*>(event);
++        KisStudioPerf::penEvent(tabletEvent->timestamp(), true);
+ 
+         {
+             //Make sure the input actions know we are active.
+@@ -677,6 +679,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
+         d->debugEvent<QTabletEvent, false>(event);
+ 
+         QTabletEvent *tabletEvent = static_cast<QTabletEvent*>(event);
++        KisStudioPerf::penEvent(tabletEvent->timestamp(), tabletEvent->buttons() != Qt::NoButton);
+         retval = compressMoveEventCommon(tabletEvent);
+ 
+         if (d->tabletLatencyTracker) {
+@@ -705,6 +708,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
+         d->allowMouseEvents();
+ #endif
+         d->stopBlockingTouch();
++        KisStudioPerf::penReleased();
+         d->debugEvent<QTabletEvent, false>(event);
+ 
+         QTabletEvent *tabletEvent = static_cast<QTabletEvent*>(event);
+diff --git a/libs/ui/opengl/kis_opengl_canvas2.cpp b/libs/ui/opengl/kis_opengl_canvas2.cpp
+index 5fc969e..2fea41e 100644
+--- a/libs/ui/opengl/kis_opengl_canvas2.cpp
++++ b/libs/ui/opengl/kis_opengl_canvas2.cpp
+@@ -26,6 +26,7 @@
+ #include "KisOpenGLModeProber.h"
+ #include "KisOpenGLContextSwitchLock.h"
+ #include <KisPlatformPluginInterfaceFactory.h>
++#include <KisStudioPerf.h>
+ 
+ #include "config-qt-patches-present.h"
+ 
+@@ -237,6 +238,8 @@ void KisOpenGLCanvas2::paintGL()
+     }
+ #endif
+ 
++    const KisStudioPerf::FrameTimer studioFrameTimer;
++
+     const QRect updateRect = d->updateRect ? *d->updateRect : QRect();
+ 
+     if (!OPENGL_SUCCESS) {
+-- 
+2.43.0
+

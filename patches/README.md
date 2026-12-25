@@ -10,5 +10,5 @@ Rules:
 - When `KRITA_REF` moves, re-run the build; a failed `git am` names the patch
   to refresh.
 
-M0 needs no patches: the only change to Krita is the one-line gradle hook in
-`hooks/10-gradle-apply-studio.sh`, kept as a script because it is an append.
+The gradle change is `hooks/10-gradle-apply-studio.sh`, kept as a script because
+it is an append.

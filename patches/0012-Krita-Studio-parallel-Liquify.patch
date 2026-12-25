@@ -1,0 +1,385 @@
+From cd5bdcd9a32b13f1f77ef0c5eb7db051ea49b763 Mon Sep 17 00:00:00 2001
+From: Krita Studio <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 06:14:05 +0000
+Subject: [PATCH 12/14] Krita Studio: parallel Liquify
+
+Same pixels as the serial code (testParallelMatchesSerial). The idea of
+clipped bands comes from the Nanquim project (GPLv3).
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ libs/image/kis_grid_interpolation_tools.h     |  33 ++++
+ libs/image/kis_liquify_transform_worker.cpp   | 153 +++++++++++++++++-
+ .../kis_liquify_transform_worker_test.cpp     |  71 ++++++++
+ .../tests/kis_liquify_transform_worker_test.h |   2 +
+ 4 files changed, 253 insertions(+), 6 deletions(-)
+
+diff --git a/libs/image/kis_grid_interpolation_tools.h b/libs/image/kis_grid_interpolation_tools.h
+index 54e6868..b1272cd 100644
+--- a/libs/image/kis_grid_interpolation_tools.h
++++ b/libs/image/kis_grid_interpolation_tools.h
+@@ -205,6 +205,10 @@ struct PaintDevicePolygonOp
+         }
+         return;
+ #endif
++        if (!m_clipRect.isNull()) {
++            areaToCopy &= m_clipRect;
++            if (areaToCopy.isEmpty()) return;
++        }
+         if (lazy) {
+             m_rectsToCopy.append(areaToCopy.adjusted(0, 0, -1, -1));
+         } else {
+@@ -221,6 +225,9 @@ struct PaintDevicePolygonOp
+         //m_rectId++;
+ #endif
+         QRect boundRect = clipDstPolygon.boundingRect().toAlignedRect();
++        if (!m_clipRect.isNull()) {
++            boundRect &= m_clipRect;
++        }
+         if (boundRect.isEmpty()) return;
+ 
+         bool samePolygon = (m_dstDev->colorSpace() == m_srcDev->colorSpace())
+@@ -334,6 +341,14 @@ struct PaintDevicePolygonOp
+         m_canMergeRects = newCanMergeRects;
+     }
+ 
++    /**
++     * Krita Studio: write only inside \p rect. Several threads can then work
++     * on the same grid, each in its own part of the destination.
++     */
++    inline void setClipRect(const QRect &rect) {
++        m_clipRect = rect;
++    }
++
+     KisPaintDeviceSP m_srcDev;
+     KisPaintDeviceSP m_dstDev;
+     const qreal m_epsilon {0.001};
+@@ -347,6 +362,7 @@ struct PaintDevicePolygonOp
+ #endif
+ 
+ private:
++    QRect m_clipRect;
+     bool m_canMergeRects {false};
+     QVector<QRect> m_rectsToCopy;
+ 
+@@ -423,6 +439,13 @@ struct QImagePolygonOp
+ 
+     void operator() (const QPolygonF &srcPolygon, const QPolygonF &dstPolygon, const QPolygonF &clipDstPolygon) {
+         QRect boundRect = clipDstPolygon.boundingRect().toAlignedRect();
++        if (m_isClipped) {
++            // Only saves time, so keep a margin for the rounding of the offset;
++            // the exact limit is m_dstImageRect.
++            const QRect clip = m_dstImageRect.translated(m_dstImageOffset.toPoint()).adjusted(-2, -2, 2, 2);
++            boundRect &= clip;
++            if (boundRect.isEmpty()) return;
++        }
+ 
+         bool samePolygon = (m_dstImage.format() == m_srcImage.format())
+                 && KisAlgebra2D::fuzzyPointCompare(srcPolygon, dstPolygon, m_epsilon)
+@@ -508,6 +531,15 @@ struct QImagePolygonOp
+         m_canMergeRects = canMergeRects;
+     }
+ 
++    /**
++     * Krita Studio: write only the given rows of the destination image, see
++     * PaintDevicePolygonOp::setClipRect().
++     */
++    inline void setClipRows(int firstRow, int rowCount) {
++        m_dstImageRect = m_dstImage.rect() & QRect(0, firstRow, m_dstImage.width(), rowCount);
++        m_isClipped = true;
++    }
++
+     const QImage &m_srcImage;
+     QImage &m_dstImage;
+     QPointF m_srcImageOffset;
+@@ -519,6 +551,7 @@ struct QImagePolygonOp
+     const qreal m_epsilon {0.001};
+ 
+ private:
++    bool m_isClipped {false};
+     bool m_canMergeRects {false};
+     QVector<QRect> m_rectsToCopy;
+ };
+diff --git a/libs/image/kis_liquify_transform_worker.cpp b/libs/image/kis_liquify_transform_worker.cpp
+index fec30b4..f7c9cac 100644
+--- a/libs/image/kis_liquify_transform_worker.cpp
++++ b/libs/image/kis_liquify_transform_worker.cpp
+@@ -12,6 +12,97 @@
+ #include "krita_utils.h"
+ #include "KisSpatialContainer.h"
+ 
++#include <atomic>
++
++#include <QSemaphore>
++#include <QThreadPool>
++
++#include <KisStudioTuning.h>
++
++namespace {
++
++/**
++ * Krita Studio: parallel Liquify.
++ *
++ * The destination is split into horizontal bands. Each band goes through the
++ * grid rows that can reach it, in the original order, and writes only inside
++ * itself. So every pixel is written by one thread, in the same order as in the
++ * serial code, and the result is identical.
++ *
++ * The idea of clipped bands comes from the Nanquim project (GPLv3),
++ * patches/0002-Nanquim-desempenho-abertura-e-liquidificar.patch
++ */
++class GridBands
++{
++public:
++    GridBands(const QRect &subGrid, const QSize &gridSize, const QVector<QPointF> &transformedPoints)
++        : m_subGrid(subGrid)
++    {
++        for (int row = subGrid.top(); row < subGrid.bottom(); row++) {
++            QRectF rowBounds;
++            for (int y = row; y <= row + 1; y++) {
++                for (int x = subGrid.left(); x <= subGrid.right(); x++) {
++                    KisAlgebra2D::accumulateBounds(transformedPoints[GridIterationTools::pointToIndex(QPoint(x, y), gridSize)],
++                                                   &rowBounds);
++                }
++            }
++            // margin for adjustAlignedPolygon() and for rounding
++            m_rows.append(rowBounds.toAlignedRect().adjusted(-2, -2, 2, 2));
++            m_bounds |= m_rows.last();
++        }
++    }
++
++    /// Everything the grid can write to.
++    QRect bounds() const { return m_bounds; }
++
++    /// The part of the grid that can reach the lines top...bottom.
++    QRect subGridFor(int top, int bottom) const
++    {
++        int first = -1;
++        int last = -1;
++        for (int i = 0; i < m_rows.size(); i++) {
++            if (m_rows[i].bottom() >= top && m_rows[i].top() <= bottom) {
++                if (first < 0) first = i;
++                last = i;
++            }
++        }
++        // QRect::bottom() of a subgrid is the lower edge of its last cells
++        return first < 0 ? QRect()
++                         : QRect(QPoint(m_subGrid.left(), m_subGrid.top() + first),
++                                 QPoint(m_subGrid.right(), m_subGrid.top() + last + 1));
++    }
++
++private:
++    QRect m_subGrid;
++    QVector<QRect> m_rows;
++    QRect m_bounds;
++};
++
++/// Calls function(0) ... function(count - 1), on this thread and on any idle
++/// threads of the global pool.
++template <typename Function>
++void runInParallel(int count, Function function)
++{
++    std::atomic<int> next {0};
++    auto work = [&]() {
++        for (int i = next++; i < count; i = next++) {
++            function(i);
++        }
++    };
++
++    QThreadPool *pool = QThreadPool::globalInstance();
++    QSemaphore finished;
++    int helpers = 0;
++    while (helpers < qMin(count, pool->maxThreadCount()) - 1
++           && pool->tryStart([&]() { work(); finished.release(); })) {
++        helpers++;
++    }
++    work();
++    finished.acquire(helpers);
++}
++
++} // namespace
++
+ 
+ struct Q_DECL_HIDDEN KisLiquifyTransformWorker::Private
+ {
+@@ -426,6 +517,35 @@ void KisLiquifyTransformWorker::run(KisPaintDeviceSP srcDevice, KisPaintDeviceSP
+     bool canMergeRects = GridIterationTools::canProcessRectsInRandomOrder(indexesOp, m_d->transformedPoints, correctSubGrid);
+     polygonOp.setCanMergeRects(canMergeRects);
+ 
++    if (KisStudioTuning::isEnabled(KisStudioTuning::ParallelLiquify)) {
++        const QList<QRectF> areas = cutOutSubgridFromBounds(correctSubGrid, m_d->srcBounds, m_d->gridSize, m_d->originalPoints);
++        const GridBands bands(correctSubGrid, m_d->gridSize, m_d->transformedPoints);
++        const QRect bounds = bands.bounds() | m_d->srcBounds;
++
++        // whole rows of 64 pixel tiles, so threads rarely share a tile
++        const int bandHeight = 256;
++        const int top = KisAlgebra2D::divideFloor(bounds.top(), bandHeight) * bandHeight;
++
++        runInParallel((bounds.bottom() - top) / bandHeight + 1, [&](int i) {
++            const QRect band(bounds.left(), top + i * bandHeight, bounds.width(), bandHeight);
++
++            PaintDevicePolygonOp bandOp(srcDevice, dstDevice);
++            RegularGridIndexesOp bandIndexesOp(m_d->gridSize);
++            bandOp.setCanMergeRects(canMergeRects);
++            bandOp.setClipRect(band);
++
++            iterateThroughGrid<AlwaysCompletePolygonPolicy>(bandOp, bandIndexesOp,
++                                                            m_d->gridSize,
++                                                            m_d->originalPoints,
++                                                            m_d->transformedPoints,
++                                                            bands.subGridFor(band.top(), band.bottom()));
++            Q_FOREACH (const QRectF &area, areas) {
++                bandOp.fastCopyArea(area.toRect(), false);
++            }
++        });
++        return;
++    }
++
+ #ifdef DEBUG_PAINTING_POLYGONS
+     polygonOp.setDebugColor(Qt::red);
+ #endif
+@@ -553,12 +673,33 @@ QImage KisLiquifyTransformWorker::runOnQImage(const QImage &srcImage,
+     bool canMergeRects = GridIterationTools::canProcessRectsInRandomOrder(indexesOp, m_d->transformedPoints, correctSubGrid);
+     polygonOp.setCanMergeRects(canMergeRects);
+ 
+-
+-    GridIterationTools::iterateThroughGrid<GridIterationTools::AlwaysCompletePolygonPolicy>(polygonOp, indexesOp,
+-                                                    m_d->gridSize,
+-                                                    originalPointsLocal,
+-                                                    transformedPointsLocal,
+-                                                    correctSubGrid);
++    if (KisStudioTuning::isEnabled(KisStudioTuning::ParallelLiquify)) {
++        const GridBands bands(correctSubGrid, m_d->gridSize, transformedPointsLocal);
++        const int bandHeight = 64;
++        uchar *pixels = dstImage.bits();
++
++        runInParallel((dstImage.height() - 1) / bandHeight + 1, [&](int i) {
++            // Each thread has its own QImage on the same pixels, because
++            // writing through a QImage also changes the object itself.
++            QImage bandImage(pixels, dstImage.width(), dstImage.height(), dstImage.bytesPerLine(), dstImage.format());
++
++            GridIterationTools::QImagePolygonOp bandOp(srcImage, bandImage, srcImageOffset, dstQImageOffset);
++            GridIterationTools::RegularGridIndexesOp bandIndexesOp(m_d->gridSize);
++            bandOp.setCanMergeRects(canMergeRects);
++            bandOp.setClipRows(i * bandHeight, bandHeight);
++
++            const int top = dstBoundsI.top() + i * bandHeight;
++            GridIterationTools::iterateThroughGrid<GridIterationTools::AlwaysCompletePolygonPolicy>(
++                bandOp, bandIndexesOp, m_d->gridSize, originalPointsLocal, transformedPointsLocal,
++                bands.subGridFor(top - 2, top + bandHeight + 2));
++        });
++    } else {
++        GridIterationTools::iterateThroughGrid<GridIterationTools::AlwaysCompletePolygonPolicy>(polygonOp, indexesOp,
++                                                        m_d->gridSize,
++                                                        originalPointsLocal,
++                                                        transformedPointsLocal,
++                                                        correctSubGrid);
++    }
+ 
+ 
+     QList<QRectF> areasToCopy = GridIterationTools::cutOutSubgridFromBounds(correctSubGrid, m_d->srcBounds, m_d->gridSize, m_d->originalPoints);
+diff --git a/libs/image/tests/kis_liquify_transform_worker_test.cpp b/libs/image/tests/kis_liquify_transform_worker_test.cpp
+index b5beea7..3cbe0bb 100644
+--- a/libs/image/tests/kis_liquify_transform_worker_test.cpp
++++ b/libs/image/tests/kis_liquify_transform_worker_test.cpp
+@@ -15,6 +15,8 @@
+ #include <testutil.h>
+ #include <kis_liquify_transform_worker.h>
+ #include <kis_algebra_2d.h>
++#include <KisStudioTuning.h>
++#include <QElapsedTimer>
+ #include <quazip.h>
+ #include <quazipfile.h>
+ 
+@@ -181,6 +183,75 @@ void KisLiquifyTransformWorkerTest::testPointsQImage()
+     TestUtil::checkQImage(result, "liquify_transform_test", "liquify_qimage", "resultImage");
+ }
+ 
++void KisLiquifyTransformWorkerTest::testParallelMatchesSerial_data()
++{
++    QTest::addColumn<QPoint>("origin");
++    QTest::addColumn<qreal>("strength");
++    QTest::addColumn<QTransform>("previewTransform");
++
++    const QTransform zoomed = QTransform::fromScale(0.37, 0.37) * QTransform::fromTranslate(10.5, -3.25);
++
++    QTest::newRow("gentle") << QPoint() << 1.0 << QTransform();
++    QTest::newRow("gentle, zoomed out") << QPoint() << 1.0 << zoomed;
++    QTest::newRow("folded grid") << QPoint() << 6.0 << QTransform();
++    QTest::newRow("folded grid, negative origin") << QPoint(-333, -217) << 6.0 << zoomed;
++    QTest::newRow("not moved") << QPoint(5, 7) << 0.0 << QTransform();
++}
++
++void KisLiquifyTransformWorkerTest::testParallelMatchesSerial()
++{
++    QFETCH(QPoint, origin);
++    QFETCH(qreal, strength);
++    QFETCH(QTransform, previewTransform);
++
++    const QImage image = QImage(TestUtil::fetchDataFileLazy("test_transform_quality_second.png"))
++                             .scaled(1500, 1800)
++                             .convertToFormat(QImage::Format_ARGB32);
++    KisPaintDeviceSP srcDev = new KisPaintDevice(KoColorSpaceRegistry::instance()->rgb8());
++    srcDev->convertFromQImage(image, 0, origin.x(), origin.y());
++    const QRect bounds = srcDev->exactBounds();
++
++    KisLiquifyTransformWorker worker(bounds, 0, 8);
++    if (strength > 0) {
++        for (int i = 0; i < 12; i++) {
++            const QPointF at = bounds.topLeft() + QPointF(150 + 110 * i, 100 + 140 * i);
++            worker.translatePoints(at, QPointF(30, -45) * strength, 90, false, 0.5);
++            worker.rotatePoints(at + QPointF(100, 0), 0.4 * strength, 70, false, 0.5);
++            worker.scalePoints(at - QPointF(0, 90), -0.1 * strength, 60, false, 0.5);
++        }
++    }
++
++    struct Result {
++        KisPaintDeviceSP device;
++        QImage preview;
++        QPointF previewOffset;
++    };
++    auto calculate = [&](bool parallel) {
++        KisStudioTuning::setEnabled(KisStudioTuning::ParallelLiquify, parallel);
++        Result result;
++        result.device = new KisPaintDevice(srcDev->colorSpace());
++        QElapsedTimer timer;
++        timer.start();
++        worker.run(srcDev, result.device);
++        const qint64 deviceMs = timer.restart();
++        result.preview = worker.runOnQImage(image, previewTransform.map(QPointF(bounds.topLeft())),
++                                            previewTransform, &result.previewOffset);
++        qDebug() << (parallel ? "parallel" : "serial") << "layer" << deviceMs << "ms, preview" << timer.elapsed() << "ms";
++        return result;
++    };
++
++    const Result serial = calculate(false);
++    for (int i = 0; i < 5; i++) {
++        const Result parallel = calculate(true);
++        QCOMPARE(parallel.device->exactBounds(), serial.device->exactBounds());
++        const QRect all = serial.device->exactBounds();
++        QVERIFY(parallel.device->convertToQImage(0, all) == serial.device->convertToQImage(0, all));
++        QCOMPARE(parallel.previewOffset, serial.previewOffset);
++        QVERIFY(parallel.preview == serial.preview);
++    }
++    KisStudioTuning::setEnabled(KisStudioTuning::ParallelLiquify, false);
++}
++
+ void KisLiquifyTransformWorkerTest::testIdentityTransform()
+ {
+     TestUtil::TestProgressBar bar;
+diff --git a/libs/image/tests/kis_liquify_transform_worker_test.h b/libs/image/tests/kis_liquify_transform_worker_test.h
+index 22543d7..4bfce60 100644
+--- a/libs/image/tests/kis_liquify_transform_worker_test.h
++++ b/libs/image/tests/kis_liquify_transform_worker_test.h
+@@ -16,6 +16,8 @@ private Q_SLOTS:
+     void testPoints();
+     void testPointsQImage();
+     void testIdentityTransform();
++    void testParallelMatchesSerial_data();
++    void testParallelMatchesSerial();
+ 
+     void testMaskRendering_data();
+     void testMaskRendering();
+-- 
+2.43.0
+

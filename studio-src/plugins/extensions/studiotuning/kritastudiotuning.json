@@ -1,0 +1,9 @@
+{
+    "Id": "Krita Studio Tuning",
+    "Type": "Service",
+    "X-KDE-Library": "kritastudiotuning",
+    "X-KDE-ServiceTypes": [
+        "Krita/ViewPlugin"
+    ],
+    "X-Krita-Version": "28"
+}
