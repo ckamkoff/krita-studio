@@ -7,7 +7,7 @@ name: Plugin smoke tests
 on:
   workflow_dispatch:
   push:
-    branches: [m2-python]
+    branches: [m2-python, integration]
     paths:
       - tests/python/*smoke*
       - tests/python/studio_smoke/**
