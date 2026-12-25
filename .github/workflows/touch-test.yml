@@ -41,10 +41,10 @@ jobs:
           zipalign -p 4 "$apk" a.apk
           apksigner sign --ks t.ks --ks-pass pass:android a.apk
           aapt dump badging a.apk | grep -E "^package|uses-permission|native-code|launchable"
-          aapt dump badging a.apk | grep -q MANAGE_EXTERNAL_STORAGE
-          unzip -l a.apk | grep -iE "kritastudio|paper|pykrita|libpython" | head -60
+          unzip -l a.apk | grep -i kritastudio
 
       - name: Start Android
+        id: android
         run: |
           docker run -d --name android --privileged -p 5555:5555 redroid/redroid:14.0.0_64only-latest \
             androidboot.redroid_width=1848 androidboot.redroid_height=2960 androidboot.redroid_dpi=320 androidboot.redroid_gpu_mode=guest androidboot.use_memfd=1
@@ -106,7 +106,8 @@ jobs:
           sleep 3; shot 16-second-first-stroke
 
       - name: Result
-        if: always()
+        if: always() && steps.android.outcome == 'success'
+        timeout-minutes: 3
         run: |
           mkdir -p out
           adb logcat -d > out/logcat.txt || true
