@@ -91,16 +91,16 @@ build_pyqt() {
   "$tc/$HOST$PY_API_LEVEL-clang" "${flags[@]}" -shared -I"$inc" -I"$WORK/pyqt5_sip" \
     "$WORK"/pyqt5_sip/*.c "${ldflags[@]}" -o "$site/PyQt5/sip.so"
 
-  # PyQt5 against KDE's Qt. qmake carries KDE's own build paths; -qtconf
-  # points it at where the package was unpacked here.
+  # PyQt5 against KDE's Qt. qmake carries KDE's own build paths; a qt.conf next
+  # to the program points it at where the package was unpacked here. (-qtconf
+  # would do the same, but not together with -query, which sip-build needs.)
   fetch https://files.pythonhosted.org/packages/0e/07/c9ed0bd428df6f87183fca565a79fee19fa7c88c7f00a7f011ab4379e77a/PyQt5-5.15.11.tar.gz \
     fda45743ebb4a27b4b1a51c6d8ef455c4c1b5d610c90d2934c7802b5c1557c52 "$WORK/pyqt5.tar.gz"
   rm -rf "$WORK/pyqt5"; mkdir -p "$WORK/pyqt5"
   tar xf "$WORK/pyqt5.tar.gz" -C "$WORK/pyqt5" --strip-components=1
-  printf '[Paths]\nPrefix=%s\nHostPrefix=%s\n' "$PREFIX" "$PREFIX" > "$WORK/qt.conf"
-  printf '#!/bin/sh\nexec "%s/bin/qmake" -qtconf "%s/qt.conf" "$@"\n' "$PREFIX" "$WORK" > "$WORK/qmake"
-  chmod +x "$WORK/qmake"
-  "$WORK/qmake" -query
+  mkdir -p "$WORK/qmake"; cp -L "$PREFIX/bin/qmake" "$WORK/qmake/qmake"
+  printf '[Paths]\nPrefix=%s\nHostPrefix=%s\n' "$PREFIX" "$PREFIX" > "$WORK/qmake/qt.conf"
+  "$WORK/qmake/qmake" -query
   cat >> "$WORK/pyqt5/pyproject.toml" <<T
 
 [tool.sip.project]
@@ -121,7 +121,7 @@ T
   (cd "$WORK/pyqt5" && "$hostpy" "$REPO_ROOT/python/build_pyqt5.py" \
       "$tc/$HOST$PY_API_LEVEL-clang++" "$PREFIX/include" -- \
       --confirm-license --no-designer-plugin --no-qml-plugin --no-dbus-python --no-tools \
-      --no-distinfo --no-make --qmake "$WORK/qmake" --android-abi "$STUDIO_ABI" \
+      --no-distinfo --no-make --qmake "$WORK/qmake/qmake" --android-abi "$STUDIO_ABI" \
       --target-dir "$site" "${enable[@]}" \
       --qmake-setting "INCLUDEPATH += $inc" \
       --qmake-setting "DEFINES += __BIONIC_NO_PAGE_SIZE_MACRO" \
