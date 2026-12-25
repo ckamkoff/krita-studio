@@ -22,7 +22,7 @@ jobs:
     env:
       # "Android arm64" runs whose APKs to compare, as name=run. The last one is
       # profiled. All in one job: two runners can differ by half in speed.
-      APKS: "stock=48457902100 tuned=51778664803"
+      APKS: "before=51778664803 after=51786468620"
       ANDROID_SERIAL: localhost:5555
     steps:
       - name: Tools
@@ -69,7 +69,7 @@ jobs:
         run: |
           adb shell settings put secure immersive_mode_confirmations confirmed
           adb root; sleep 3; adb connect "$ANDROID_SERIAL"
-          activity="$(aapt dump badging stock.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p")"
+          activity="$(aapt dump badging before.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p")"
           mkdir -p out
 
           # CPU time (1/100 s) of Krita's main thread and of the whole app,
