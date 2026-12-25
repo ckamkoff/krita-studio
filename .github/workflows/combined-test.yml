@@ -15,7 +15,7 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "51779829814"   # the "Android arm64" run whose APK to test
+  RUN_ID: "51790359333"   # the "Android arm64" run whose APK to test
   ANDROID_SERIAL: localhost:5555
 
 jobs:

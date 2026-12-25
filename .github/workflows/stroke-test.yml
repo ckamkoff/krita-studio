@@ -21,12 +21,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: combined, run_id: "51779829814", create: "1382 1982", python: all}
-          - {name: no-python, run_id: "51779829814", create: "1382 1982", python: none}
-          - {name: no-pigmento, run_id: "51779829814", create: "1382 1982", python: "pigment_o"}
-          - {name: no-composer, run_id: "51779829814", create: "1382 1982", python: "shortcut_composer"}
-          - {name: no-imagine, run_id: "51779829814", create: "1382 1982", python: "imagine_board"}
-          - {name: no-krita-python, run_id: "51779829814", create: "1382 1982", python: "krita_own"}
+          - {name: final-a, run_id: "51790359333", create: "1382 1982", python: all}
+          - {name: final-b, run_id: "51790359333", create: "1382 1982", python: all}
+          - {name: final-c, run_id: "51790359333", create: "1382 1982", python: all}
     env:
       RUN_ID: ${{ matrix.run_id }}
       ANDROID_SERIAL: localhost:5555
