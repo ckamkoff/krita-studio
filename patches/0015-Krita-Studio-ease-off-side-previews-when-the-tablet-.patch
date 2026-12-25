@@ -1,0 +1,135 @@
+From 8da32709a3d00fdfd88bf7349c3fe499f773c261 Mon Sep 17 00:00:00 2001
+From: Krita Studio <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 12:39:09 +0000
+Subject: [PATCH 15/16] Krita Studio: ease off side previews when the tablet
+ gets hot
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Pb5RKzdVvKPsysbci4R5J7
+---
+ krita/main.cc                             |  2 ++
+ libs/global/CMakeLists.txt                |  1 +
+ libs/ui/KisIdleTasksManager.cpp           | 21 +++++++++++++++++++++
+ libs/ui/kis_animation_cache_populator.cpp |  6 +++++-
+ 4 files changed, 29 insertions(+), 1 deletion(-)
+
+diff --git a/krita/main.cc b/krita/main.cc
+index 2cd3372..6fb34eb 100644
+--- a/krita/main.cc
++++ b/krita/main.cc
+@@ -41,6 +41,7 @@
+ #include <KisUsageLogger.h>
+ #include <KisStudioPen.h>
+ #include <KisStudioStorage.h>
++#include <KisStudioThermal.h>
+ #include <KisStudioTuning.h>
+ #include <KoConfig.h>
+ #include <KoResourcePaths.h>
+@@ -738,6 +739,7 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
+     // Not earlier: the name of Krita's settings file comes from the line above.
+     KisStudioTuning::applySettings();
+     KisStudioPen::applySwitches();
++    KisStudioThermal::applySwitches();
+     KisStudioStorage::createFolders();
+ 
+     // Note: Qt docs suggest we set organization name, but if we do, we get resource
+diff --git a/libs/global/CMakeLists.txt b/libs/global/CMakeLists.txt
+index 1f92ea0..f9ae1cd 100644
+--- a/libs/global/CMakeLists.txt
++++ b/libs/global/CMakeLists.txt
+@@ -50,6 +50,7 @@ set(kritaglobal_LIB_SRCS
+     KisStudioPen.cpp
+     KisStudioPerf.cpp
+     KisStudioStorage.cpp
++    KisStudioThermal.cpp
+ )
+ 
+ if(WIN32)
+diff --git a/libs/ui/KisIdleTasksManager.cpp b/libs/ui/KisIdleTasksManager.cpp
+index 1954d1f..7bfeb1f 100644
+--- a/libs/ui/KisIdleTasksManager.cpp
++++ b/libs/ui/KisIdleTasksManager.cpp
+@@ -5,7 +5,10 @@
+  */
+ #include "KisIdleTasksManager.h"
+ 
++#include <QElapsedTimer>
+ #include <QQueue>
++#include <QTimer>
++#include <KisStudioThermal.h>
+ #include <kis_idle_watcher.h>
+ #include <kis_image.h>
+ #include <KisMpl.h>
+@@ -31,6 +34,19 @@ struct KisIdleTasksManager::Private
+     QVector<TaskStruct> tasks;
+     QQueue<int> queue;
+     QWeakPointer<boost::none_t> currentTaskCookie;
++
++    // Krita Studio: when the tablet is hot, wait for a longer pause
++    QElapsedTimer sinceImageModified;
++    QTimer postponedStart;
++
++    bool postponeWhenHot()
++    {
++        if (!sinceImageModified.isValid()) return false;
++        const qint64 remaining = KisStudioThermal::previewDelayMs() - sinceImageModified.elapsed();
++        if (remaining <= 0) return false;
++        postponedStart.start(int(remaining));
++        return true;
++    }
+ };
+ 
+ KisIdleTasksManager::KisIdleTasksManager()
+@@ -38,6 +54,9 @@ KisIdleTasksManager::KisIdleTasksManager()
+ {
+     connect(&m_d->idleWatcher, SIGNAL(startedIdleMode()), SLOT(slotImageIsIdle()));
+     connect(&m_d->idleWatcher, SIGNAL(imageModified()), SLOT(slotImageIsModified()));
++    connect(&m_d->idleWatcher, &KisIdleWatcher::imageModified, this, [this]() { m_d->sinceImageModified.start(); });
++    m_d->postponedStart.setSingleShot(true);
++    connect(&m_d->postponedStart, &QTimer::timeout, &m_d->idleWatcher, &KisIdleWatcher::triggerCountdownNoDelay);
+ }
+ 
+ KisIdleTasksManager::~KisIdleTasksManager() = default;
+@@ -47,6 +66,7 @@ void KisIdleTasksManager::setImage(KisImageSP image)
+     m_d->idleWatcher.setTrackedImage(image);
+     m_d->image = image;
+     m_d->queue.clear();
++    m_d->sinceImageModified.invalidate();
+ 
+     if (image) {
+         slotImageIsModified();
+@@ -129,6 +149,7 @@ void KisIdleTasksManager::slotImageIsIdle()
+     }
+ 
+     if (m_d->queue.isEmpty()) return;
++    if (m_d->postponeWhenHot()) return;
+ 
+     const int newTaskId = m_d->queue.dequeue();
+ 
+diff --git a/libs/ui/kis_animation_cache_populator.cpp b/libs/ui/kis_animation_cache_populator.cpp
+index 8ada386..9bb6293 100644
+--- a/libs/ui/kis_animation_cache_populator.cpp
++++ b/libs/ui/kis_animation_cache_populator.cpp
+@@ -29,6 +29,7 @@
+ #include "KisMainWindow.h"
+ 
+ #include <KisLockFrameGenerationLock.h>
++#include <KisStudioThermal.h>
+ #include "KisAsyncAnimationCacheRenderer.h"
+ #include "dialogs/KisAsyncAnimationCacheRenderDialog.h"
+ 
+@@ -93,7 +94,10 @@ struct KisAnimationCachePopulator::Private
+ 
+     void generateIfIdle()
+     {
+-        if (part->idleWatcher()->isIdle()) {
++        // Krita Studio: when the tablet is hot, render only frames somebody asked for
++        const bool saveHeat = priorityFrames.isEmpty() && KisStudioThermal::level() != KisStudioThermal::Normal;
++
++        if (!saveHeat && part->idleWatcher()->isIdle()) {
+             idleCounter++;
+ 
+             if (idleCounter >= IDLE_COUNT_THRESHOLD) {
+-- 
+2.43.0
+
