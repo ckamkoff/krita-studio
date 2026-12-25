@@ -14,7 +14,7 @@ start_emulator() {
   yes | "$sm/sdkmanager" --licenses >/dev/null || true
   "$sm/sdkmanager" --install emulator platform-tools "$EMU_IMAGE" >/dev/null
   # 2960x1848 like the Tab S11 Ultra; 8 GB because Krita is not a small app.
-  echo no | "$sm/avdmanager" create avd -f -n studio -k "$EMU_IMAGE" -d pixel_tablet >/dev/null
+  echo no | "$sm/avdmanager" create avd -f -n studio -k "$EMU_IMAGE" >/dev/null
   local cfg="${ANDROID_AVD_HOME:-$HOME/.android/avd}/studio.avd/config.ini"
   [ -f "$cfg" ] || cfg="$(find "$HOME" -path '*studio.avd/config.ini' 2>/dev/null | head -1)"
   printf 'hw.lcd.width=2960\nhw.lcd.height=1848\nhw.lcd.density=320\nhw.ramSize=6144\ndisk.dataPartition.size=8G\n' >> "$cfg"

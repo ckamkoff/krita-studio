@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
-# Install an APK on the emulator and run the plugin smoke tests inside Krita.
+# Install an APK on Android and run the plugin smoke tests inside Krita.
 # Usage: tests/python/run_smoke_test.sh <apk (unsigned)> <out dir>
+# On an arm64 machine Android runs in a container and the app natively; on
+# x86_64 it runs in the emulator, which translates the app's arm64 code.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$HERE/../.."; APK="$1"; OUT="$2"; mkdir -p "$OUT"
 . "$ROOT/studio.env"; PKG="$STUDIO_APPLICATION_ID"
-BT="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)"
+arm=; [ "$(uname -m)" != aarch64 ] || arm=1
+# Without the Android SDK (arm64 machines) use Ubuntu's zipalign and apksigner.
+[ -n "$arm" ] || export PATH="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1):$PATH"
 # A throwaway key, made here and deleted with the machine. Never the real one.
 T="$(mktemp -d)"
 keytool -genkeypair -keystore "$T/k" -storepass throwaway -alias t -keyalg RSA -keysize 2048 -validity 2 -dname CN=smoke-test 2>/dev/null
-"$BT/zipalign" -f -P 16 4 "$APK" "$T/a.apk"
-"$BT/apksigner" sign --ks "$T/k" --ks-pass pass:throwaway --ks-key-alias t "$T/a.apk"
+zipalign -f -p 4 "$APK" "$T/a.apk"
+apksigner sign --ks "$T/k" --ks-pass pass:throwaway --ks-key-alias t "$T/a.apk"
 
-. "$HERE/emulator.sh"; start_emulator
+if [ -n "$arm" ]; then . "$HERE/container.sh"; start_container
+else . "$HERE/emulator.sh"; start_emulator; fi
 adb logcat -G 16M; adb logcat -c; adb logcat -v time > "$OUT/logcat.txt" & LC=$!
 snap() { adb exec-out screencap -p > "$OUT/$1.png" || true; }
 trap 'snap last-screen; kill $LC 2>/dev/null || true' EXIT
@@ -45,6 +50,8 @@ if "[python]" not in lines: lines += ["", "[python]"]
 lines = [l for l in lines if not (l.startswith("enable_") and l.split("=")[0][7:] in mods)]
 i = lines.index("[python]") + 1
 lines[i:i] = ["enable_%s=true" % m for m in mods]
+# No question about the interface size at every start; it would cover the tests.
+lines = ["androidScalingAskOnStartup=false"] + [l for l in lines if not l.startswith("androidScalingAskOnStartup")]
 open(p, "w").write("\n".join(lines) + "\n")
 P
 adb push "$T/kritarc" "$RC" >/dev/null

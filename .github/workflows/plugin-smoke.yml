@@ -1,7 +1,7 @@
-# Install this branch's newest APK (built by android.yml) on an Android 16
-# emulator and test every bundled plugin inside Krita. The emulator translates
-# arm64 code, so these are the tablet's binaries; its speed says nothing about
-# the tablet's. The APK is signed with a throwaway key made on the spot.
+# Install this branch's newest APK (built by android.yml) on Android in a
+# container and test every bundled plugin inside Krita. The machine is arm64, so
+# the tablet's own binaries run natively; there is no pen, no real graphics chip
+# and none of Samsung's changes to Android. The APK is signed with a throwaway key made on the spot.
 name: Plugin smoke tests
 
 on:
@@ -11,6 +11,7 @@ on:
     paths:
       - tests/python/*smoke*
       - tests/python/studio_smoke/**
+      - tests/python/container.sh
       - .github/workflows/plugin-smoke.yml
 
 concurrency:
@@ -23,12 +24,14 @@ permissions:
 
 jobs:
   smoke:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with: { distribution: temurin, java-version: '17' }
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q adb apksigner zipalign default-jre-headless imagemagick
       - name: Newest APK of this branch
         env:
           GH_TOKEN: ${{ github.token }}
@@ -43,12 +46,15 @@ jobs:
       - name: Test
         if: env.HAVE_APK == '1'
         run: |
-          export ANDROID_SDK_ROOT="$ANDROID_HOME"
           bash tests/python/run_smoke_test.sh "$(ls "$RUNNER_TEMP"/apk/*.apk | head -1)" "$RUNNER_TEMP/out"
+      - name: Small copies of the pictures, readable from the log
+        if: always() && env.HAVE_APK == '1'
+        run: |
+          find "$RUNNER_TEMP/out" -name '*.png' | sort | while read -r f; do
+            echo "PICTURE ${f##*/}"; convert "$f" -resize '1100x1100>' -quality 55 jpg:- | base64 -w 0; echo
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && env.HAVE_APK == '1'
         with:
           name: plugin-smoke
-          path: |
-            ${{ runner.temp }}/out
-            /tmp/emulator.log
+          path: ${{ runner.temp }}/out
