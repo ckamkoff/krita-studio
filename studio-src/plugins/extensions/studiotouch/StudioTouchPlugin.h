@@ -47,6 +47,9 @@ private Q_SLOTS:
     void slotCanvasOnlyToggled(bool on);
 
 private:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+    bool layoutSettled() const;
+    void setTabsHidden(bool hidden);
     bool wantTouch() const;
     void apply();
     void setCanvasOnly(bool on);
@@ -60,6 +63,8 @@ private:
     StudioBridge *m_bridge {nullptr};
     QPointer<StudioOverlay> m_overlay;
     bool m_applying {false};
+    /// The tab bar's own style while we hide it; invalid otherwise.
+    QVariant m_tabStyle;
 };
 
 #endif

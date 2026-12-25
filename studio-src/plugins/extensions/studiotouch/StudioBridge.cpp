@@ -55,15 +55,15 @@ const OwnAction OWN[] = {
     {"studio:eraser", "Erase", "draw-eraser"},
     {"studio:brushes", "Brushes", "paintop_settings_02"},
     {"studio:layers", "Layers", "all-layers"},
-    {"studio:color", "Colour", "palette-library"},
+    {"studio:color", "Color", "color-drop"},
     {"studio:tools", "Tools", "sidebaricon"},
     {"studio:commands", "All commands", "hamburger_menu_dots"},
     {"studio:features", "Studio", "bookmarks"},
     {"studio:settings", "Interface", "configure"},
     {"studio:tooloptions", "Tool options", "view-list-details"},
-    {"studio:focus", "Hide interface", "config-canvas-only"},
+    {"studio:focus", "Hide interface", "view-fullscreen"},
     {"studio:animation", "Animation", "animation_play"},
-    {"studio:sample", "Pick colour", "krita_tool_color_sampler"},
+    {"studio:sample", "Pick color", "krita_tool_color_sampler"},
 };
 
 const OwnAction *ownAction(const QString &id)
@@ -129,6 +129,7 @@ KisViewManager *StudioBridge::view() const
 
 void StudioBridge::attachToView()
 {
+    m_features->rebuild();
     m_layers->attach();
     m_animation->attach();
     Q_EMIT viewAttached();
@@ -217,7 +218,7 @@ bool StudioBridge::eraser() const
 QString StudioBridge::presetName() const
 {
     KisPaintOpPresetSP preset = m_view ? m_view->canvasResourceProvider()->currentPreset() : KisPaintOpPresetSP();
-    return preset ? preset->name().replace(QLatin1Char('_'), QLatin1Char(' ')) : QString();
+    return preset ? StudioPresetModel::cleanName(preset->name()) : QString();
 }
 
 int StudioBridge::presetId() const
@@ -370,6 +371,7 @@ void StudioBridge::setAnimationStrip(bool on)
     }
     m_animationStrip = on;
     config().writeEntry("animationStrip", on);
+    config().sync(); // Android may end the app at any time
     Q_EMIT ownStateChanged();
 }
 
@@ -380,6 +382,7 @@ void StudioBridge::setLeftHanded(bool on)
     }
     m_leftHanded = on;
     config().writeEntry("leftHanded", on);
+    config().sync();
     Q_EMIT settingsChanged();
 }
 
@@ -434,6 +437,13 @@ QString StudioBridge::actionText(const QString &id) const
     const QString tool = m_tools->toolText(id);
     if (!tool.isEmpty()) {
         return tool;
+    }
+    // Krita adds the last step to these two ("Undo Freehand Brush Stroke").
+    if (id == QLatin1String("edit_undo")) {
+        return i18n("Undo");
+    }
+    if (id == QLatin1String("edit_redo")) {
+        return i18n("Redo");
     }
     if (QAction *action = findAction(id)) {
         return StudioCommandModel::cleanText(action->text());

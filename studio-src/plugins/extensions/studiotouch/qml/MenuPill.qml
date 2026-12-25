@@ -20,6 +20,8 @@ Pill {
             color: Theme.ink
             font.pixelSize: Theme.text + 1
             elide: Text.ElideRight
+            // Krita's Window menu lists the open files.
+            MouseArea { anchors.fill: parent; onClicked: studio.openMenu("window") }
         }
         IconButton { actionId: "file_save" }
         IconButton { actionId: "studio:focus" }

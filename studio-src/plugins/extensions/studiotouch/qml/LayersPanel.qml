@@ -99,13 +99,13 @@ Item {
                     IconButton {
                         visible: isGroup; width: 36
                         icon: isCollapsed ? "icon/arrow-right" : "icon/arrow-down"
-                        checked: isActive
+                        checked: !!isActive
                         onClicked: studio.layers.toggleCollapsed(index)
                     }
                     IconButton {
                         width: 42
                         icon: shown ? "icon/visible" : "icon/novisible"
-                        checked: isActive
+                        checked: !!isActive
                         onClicked: studio.layers.toggleVisible(index)
                     }
                     Item {
@@ -204,8 +204,8 @@ Item {
                 text: root.pickBlend ? "Back to layers" : studio.layers.activeBlendName
                 onClicked: { root.pickBlend = !root.pickBlend; root.allModes = false; }
             }
-            IconButton { actionId: "toggle_layer_alpha_lock"; icon: "icon/transparency-enabled"; checked: studio.layers.activeAlphaLocked }
-            IconButton { actionId: "toggle_layer_inherit_alpha"; icon: "icon/transparency-disabled"; checked: studio.layers.activeClipped }
+            IconButton { actionId: "toggle_layer_alpha_lock"; icon: "icon/alpha-lock"; checked: studio.layers.activeAlphaLocked }
+            IconButton { actionId: "toggle_layer_inherit_alpha"; icon: "icon/transparency-enabled"; checked: studio.layers.activeClipped }
             IconButton { actionId: "toggle_layer_lock"; icon: "icon/layer-locked"; checked: studio.layers.activeLocked }
         }
         Row {

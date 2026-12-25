@@ -68,6 +68,7 @@ void StudioInputMode::setOverride(Override value)
     KConfigGroup cfg = config();
     cfg.writeEntry("override", int(value));
     cfg.writeEntry("overrideHardware", m_hardware);
+    config().sync(); // Android may end the app at any time
     if (m_override == value) {
         return;
     }
@@ -82,6 +83,7 @@ void StudioInputMode::setAutoSwitch(bool value)
     }
     m_autoSwitch = value;
     config().writeEntry("autoSwitch", value);
+    config().sync();
     Q_EMIT changed();
 }
 
@@ -105,6 +107,7 @@ void StudioInputMode::poll()
     if (m_autoSwitch) {
         m_override = Automatic;
         config().writeEntry("override", int(Automatic));
+        config().sync();
     }
     Q_EMIT changed();
 }

@@ -22,6 +22,20 @@
 namespace {
 const int MARGIN = 12;
 const int GAP = 10;
+
+/**
+ * QQuickWidget passes the focus on by sending itself a Tab key, also when it
+ * is hidden with the focus inside. Tab is Krita's shortcut for canvas-only, so
+ * closing a panel would bring up the desktop interface.
+ */
+class PanelWidget : public QQuickWidget
+{
+public:
+    using QQuickWidget::QQuickWidget;
+
+protected:
+    bool focusNextPrevChild(bool) override { return false; }
+};
 }
 
 StudioOverlay::StudioOverlay(KisMainWindow *window, StudioBridge *bridge)
@@ -83,7 +97,7 @@ StudioOverlay::~StudioOverlay()
 
 QQuickWidget *StudioOverlay::create(const QString &file)
 {
-    QQuickWidget *widget = new QQuickWidget(m_engine, m_window);
+    QQuickWidget *widget = new PanelWidget(m_engine, m_window);
 
     QSurfaceFormat format;
     format.setRedBufferSize(8);
@@ -212,7 +226,15 @@ void StudioOverlay::layout()
 
     const QSize panel = implicitSize(Panel);
     const int panelHeight = qMin(panel.height(), bottom - belowBars);
-    place(Panel, QRect(left ? a.left() : a.right() - panel.width() + 1, belowBars, panel.width(), panelHeight));
+    // Each panel opens under the bar that holds its button.
+    const QString name = m_bridge->panel();
+    const bool fromMenuBar = name == QLatin1String("settings")
+        || (name == QLatin1String("commands") && m_bridge->editingSlot().isEmpty());
+    int panelLeft = left ? a.left() : a.right() - panel.width() + 1;
+    if (fromMenuBar) {
+        panelLeft = left ? railRect.left() - GAP - panel.width() : railRect.right() + 1 + GAP;
+    }
+    place(Panel, QRect(panelLeft, belowBars, panel.width(), panelHeight));
 
     const QSize tab = implicitSize(FocusTab);
     place(FocusTab, QRect(left ? QPoint(full.right() - tab.width() + 1, full.top()) : full.topLeft(), tab));

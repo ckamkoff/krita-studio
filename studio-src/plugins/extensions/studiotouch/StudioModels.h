@@ -31,6 +31,7 @@ public:
     QHash<int, QByteArray> roleNames() const override;
     QVariant data(const QModelIndex &index, int role) const override;
 
+    static QString cleanName(QString name);
     KisPaintOpPresetSP presetAt(int row) const;
     KisTagFilterResourceProxyModel *filter() const { return m_filter; }
 

@@ -37,7 +37,7 @@ Item {
         id: picture
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
-        anchors.verticalCenterOffset: root.label === "" ? 0 : -9
+        anchors.verticalCenterOffset: root.label === "" ? 0 : -15
         width: Theme.icon
         height: Theme.icon
         sourceSize: Qt.size(Theme.icon * Screen.devicePixelRatio, Theme.icon * Screen.devicePixelRatio)
@@ -45,12 +45,15 @@ Item {
     }
     Text {
         visible: root.label !== ""
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; bottomMargin: 7; leftMargin: 4; rightMargin: 4 }
+        anchors { left: parent.left; right: parent.right; top: picture.bottom; topMargin: 3; leftMargin: 3; rightMargin: 3 }
         text: root.label
         color: root.checked ? Theme.activeInk : Theme.soft
         font.pixelSize: Theme.small
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
+        wrapMode: Text.WordWrap
+        maximumLineCount: 2
+        lineHeight: 0.95
     }
     MouseArea {
         id: area

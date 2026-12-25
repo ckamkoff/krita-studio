@@ -4,6 +4,8 @@
     <file>layout.json</file>
     <file>qml/Theme.qml</file>
     <file>qml/qmldir</file>
+    <file>icons/alpha-lock.svg</file>
+    <file>icons/color-drop.svg</file>
     <file>qml/Pill.qml</file>
     <file>qml/IconButton.qml</file>
     <file>qml/TextButton.qml</file>

@@ -15,10 +15,12 @@
 class KisCanvas2;
 class KisImageAnimationInterface;
 class KisViewManager;
+class KUndo2Command;
 
 /**
- * State for the animation strip (design section 12). Frame editing goes
- * through Krita's own timeline actions, so undo and rules are the same.
+ * State and frame editing for the animation strip (design section 12). Works
+ * on the active layer's keyframes directly: the timeline docker's own actions
+ * need its selection, and that docker is normally closed here.
  */
 class StudioAnimation : public QObject
 {
@@ -65,6 +67,14 @@ public:
     /// Previous (-1) or next (+1) drawing on this layer, wrapping round.
     Q_INVOKABLE void flip(int direction);
 
+    // Edit like a flipbook: what comes after the current drawing on this layer
+    // moves along, so nothing is ever drawn over and no gaps appear.
+    /// A new drawing after the current one, empty or as a copy of it.
+    Q_INVOKABLE void addDrawing(bool copy);
+    /// Shows the current drawing for longer (+1) or shorter (-1).
+    Q_INVOKABLE void changeHold(int frames);
+    Q_INVOKABLE void removeDrawing();
+
     /// What this device can export, simplest first: [{id, name}]
     Q_INVOKABLE QVariantList exportPresets() const;
     /// Opens Krita's own render dialog with that format already chosen.
@@ -81,12 +91,18 @@ private:
     KisImageAnimationInterface *interface() const;
     KisCanvas2 *canvas() const;
     void updateDrawings();
+    /// Index in m_drawings of the drawing on screen, or -1.
+    int currentDrawing() const;
+    KisNodeSP activePaintNode() const;
+    void run(KUndo2Command *command, int showFrame, int lastFrame);
 
     QPointer<KisViewManager> m_view;
     KisImageWSP m_image;
     QVariantList m_drawings;
     QTimer m_drawingsTimer;
     int m_scrubFrame {-1};
+    /// Go here once the strip has caught up with an edit.
+    int m_showFrame {-1};
 };
 
 #endif

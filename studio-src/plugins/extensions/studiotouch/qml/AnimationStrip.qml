@@ -43,11 +43,11 @@ Pill {
     }
     Row {
         anchors { right: parent.right; rightMargin: 6; top: parent.top; topMargin: 4 }
-        IconButton { actionId: "add_blank_frame"; icon: "icon/addblankframe" }
-        IconButton { actionId: "add_duplicate_frame"; icon: "icon/addduplicateframe" }
-        IconButton { actionId: "insert_hold_frame"; icon: "icon/insert-hold-frame" }
-        IconButton { actionId: "remove_hold_frame"; icon: "icon/remove-hold-frame" }
-        IconButton { actionId: "remove_frames"; icon: "icon/deletekeyframe" }
+        IconButton { icon: "icon/addblankframe"; onClicked: root.anim.addDrawing(false) }
+        IconButton { icon: "icon/addduplicateframe"; onClicked: root.anim.addDrawing(true) }
+        IconButton { icon: "icon/insert-hold-frame"; onClicked: root.anim.changeHold(1) }
+        IconButton { icon: "icon/remove-hold-frame"; onClicked: root.anim.changeHold(-1) }
+        IconButton { icon: "icon/deletekeyframe"; onClicked: root.anim.removeDrawing() }
         TextButton { height: 40; y: 4; text: "Onion skin"; checked: root.onionOpen; onClicked: { root.onionOpen = !root.onionOpen; root.exportOpen = false; } }
         Item { width: 6; height: 1 }
         TextButton { height: 40; y: 4; text: "Export"; checked: root.exportOpen; onClicked: { root.exportOpen = !root.exportOpen; root.onionOpen = false; } }
@@ -103,7 +103,7 @@ Pill {
         MouseArea {
             anchors.fill: parent
             preventStealing: true
-            function at(x) { return Math.max(0, Math.floor((x + lane.scroll) / lane.cell)); }
+            function at(x) { return Math.max(0, Math.min(root.anim.end, Math.floor((x + lane.scroll) / lane.cell))); }
             onPressed: root.anim.scrub(at(mouse.x))
             onPositionChanged: root.anim.scrub(at(mouse.x))
             onReleased: root.anim.finishScrub()
@@ -151,7 +151,7 @@ Pill {
         }
         Repeater {
             model: root.exportOpen ? root.anim.exportPresets() : []
-            TextButton { text: modelData.name; onClicked: { root.exportOpen = false; root.anim.exportAs(modelData.id); } }
+            TextButton { text: modelData.name; onClicked: { root.anim.exportAs(modelData.id); root.exportOpen = false; } }
         }
     }
 }

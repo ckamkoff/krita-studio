@@ -4,6 +4,7 @@
 #include "StudioAnimation.h"
 
 #include <algorithm>
+#include <memory>
 
 #include <QAction>
 
@@ -16,7 +17,9 @@
 #include <kis_action.h>
 #include <kis_action_manager.h>
 #include <kis_canvas2.h>
+#include <kis_command_utils.h>
 #include <kis_config.h>
+#include <kis_processing_applicator.h>
 #include <kis_properties_configuration.h>
 #include <kis_image.h>
 #include <kis_image_animation_interface.h>
@@ -27,6 +30,7 @@
 #include <kis_node_manager.h>
 #include <kis_onion_skin_compositor.h>
 #include <kis_time_span.h>
+#include <kundo2command.h>
 
 StudioAnimation::StudioAnimation(KisViewManager *view, QObject *parent)
     : QObject(parent)
@@ -189,13 +193,7 @@ void StudioAnimation::flip(int direction)
     if (m_drawings.isEmpty()) {
         return;
     }
-    // The drawing on screen is the last one that starts at or before now.
-    int current = -1;
-    for (int i = 0; i < m_drawings.size(); ++i) {
-        if (m_drawings.at(i).toMap().value("time").toInt() <= frame()) {
-            current = i;
-        }
-    }
+    const int current = currentDrawing();
     const int count = m_drawings.size();
     const int target = current < 0 ? (direction > 0 ? 0 : count - 1) : (current + direction + count) % count;
     setFrame(m_drawings.at(target).toMap().value("time").toInt());
@@ -218,6 +216,170 @@ void StudioAnimation::updateDrawings()
         m_drawings = drawings;
         Q_EMIT drawingsChanged();
     }
+    if (m_showFrame >= 0) {
+        const int frame = m_showFrame;
+        m_showFrame = -1;
+        setFrame(frame);
+    }
+}
+
+int StudioAnimation::currentDrawing() const
+{
+    // The drawing on screen is the last one that starts at or before now.
+    int current = -1;
+    for (int i = 0; i < m_drawings.size(); ++i) {
+        if (m_drawings.at(i).toMap().value("time").toInt() <= frame()) {
+            current = i;
+        }
+    }
+    return current;
+}
+
+// ---------------------------------------------------------------- editing
+
+namespace {
+const QString RASTER = KisKeyframeChannel::Raster.id();
+
+/// Moves every drawing from `from` on by `by` frames, in an order in which none
+/// lands on one that still has to move.
+void shiftDrawings(KisKeyframeChannel *channel, int from, int by, KUndo2Command *undo)
+{
+    QList<int> times = channel->allKeyframeTimes().values();
+    std::sort(times.begin(), times.end());
+    if (by > 0) {
+        std::reverse(times.begin(), times.end());
+    }
+    for (int time : qAsConst(times)) {
+        if (time >= from) {
+            channel->moveKeyframe(time, time + by, undo);
+        }
+    }
+}
+}
+
+KisNodeSP StudioAnimation::activePaintNode() const
+{
+    KisNodeSP node = m_view && m_image ? m_view->nodeManager()->activeNode() : nullptr;
+    return node && node->inherits("KisPaintLayer") && node->isEditable(false) ? node : nullptr;
+}
+
+void StudioAnimation::run(KUndo2Command *command, int showFrame, int lastFrame)
+{
+    if (playing()) {
+        togglePlay();
+    }
+    if (lastFrame > end()) {
+        setEnd(lastFrame);
+    }
+    m_showFrame = showFrame;
+    KisProcessingApplicator::runSingleCommandStroke(m_image, command, KisStrokeJobData::BARRIER,
+                                                    KisStrokeJobData::EXCLUSIVE);
+}
+
+void StudioAnimation::addDrawing(bool copy)
+{
+    KisNodeSP node = activePaintNode();
+    if (!node) {
+        return;
+    }
+    const int current = currentDrawing();
+    // A layer without animation: what is on it becomes the drawing on frame 1.
+    const int shown = current < 0 ? 0 : m_drawings.at(current).toMap().value("time").toInt();
+    // Standing in the middle of a hold, the new drawing starts right there.
+    const int time = current >= 0 && frame() > shown ? frame() : shown + 1;
+    const bool taken = current + 1 < m_drawings.size() && current >= 0
+        && m_drawings.at(current + 1).toMap().value("time").toInt() == time;
+    const int last = m_drawings.isEmpty() ? 0 : m_drawings.last().toMap().value("time").toInt();
+
+    KUndo2Command *command = new KisCommandUtils::LambdaCommand(
+        copy ? kundo2_i18n("Duplicate Drawing") : kundo2_i18n("New Drawing"),
+        [node, shown, time, taken, copy]() mutable -> KUndo2Command * {
+            std::unique_ptr<KUndo2Command> undo(new KUndo2Command());
+            if (!node->getKeyframeChannel(RASTER)) {
+                node->enableAnimation();
+            }
+            KisKeyframeChannel *channel = node->getKeyframeChannel(RASTER, true);
+            if (!channel) {
+                return nullptr;
+            }
+            if (taken) {
+                shiftDrawings(channel, time, 1, undo.get());
+            }
+            if (copy) {
+                channel->copyKeyframe(shown, time, undo.get());
+            } else {
+                channel->addKeyframe(time, undo.get());
+            }
+            return undo.release();
+        });
+    if (!interface()->hasAnimation()) {
+        // Krita starts every animation at 101 frames. Grow with the drawings
+        // instead, so that play loops what is there.
+        setEnd(time);
+    }
+    run(command, time, taken ? qMax(time, last + 1) : time);
+}
+
+void StudioAnimation::changeHold(int frames)
+{
+    KisNodeSP node = activePaintNode();
+    const int current = currentDrawing();
+    if (!node || current < 0 || !frames) {
+        return;
+    }
+    const int start = m_drawings.at(current).toMap().value("time").toInt();
+    if (current + 1 >= m_drawings.size()) {
+        // The last drawing lasts until the end of the animation.
+        setEnd(qMax(start, end() + frames));
+        setFrame(qMin(frame(), end()));
+        return;
+    }
+    const int next = m_drawings.at(current + 1).toMap().value("time").toInt();
+    if (next + frames <= start) {
+        return;
+    }
+    KUndo2Command *command = new KisCommandUtils::LambdaCommand(
+        kundo2_i18n("Change Hold"), [node, next, frames]() mutable -> KUndo2Command * {
+            KisKeyframeChannel *channel = node->getKeyframeChannel(RASTER);
+            if (!channel) {
+                return nullptr;
+            }
+            std::unique_ptr<KUndo2Command> undo(new KUndo2Command());
+            shiftDrawings(channel, next, frames, undo.get());
+            return undo.release();
+        });
+    run(command, start, m_drawings.last().toMap().value("time").toInt() + frames);
+}
+
+void StudioAnimation::removeDrawing()
+{
+    KisNodeSP node = activePaintNode();
+    const int current = currentDrawing();
+    if (!node || current < 0) {
+        return;
+    }
+    const int start = m_drawings.at(current).toMap().value("time").toInt();
+    const bool last = current + 1 >= m_drawings.size();
+    const int hold = m_drawings.at(current).toMap().value("hold").toInt();
+    KUndo2Command *command = new KisCommandUtils::LambdaCommand(
+        kundo2_i18n("Remove Drawing"), [node, start, hold, last]() mutable -> KUndo2Command * {
+            KisKeyframeChannel *channel = node->getKeyframeChannel(RASTER);
+            if (!channel) {
+                return nullptr;
+            }
+            std::unique_ptr<KUndo2Command> undo(new KUndo2Command());
+            // Krita puts an empty drawing on frame 1 when that one goes.
+            channel->removeKeyframe(start, undo.get());
+            if (!last) {
+                shiftDrawings(channel, start + hold, -hold, undo.get());
+            }
+            return undo.release();
+        });
+    const int previous = current > 0 ? m_drawings.at(current - 1).toMap().value("time").toInt() : 0;
+    if (last) {
+        setEnd(qMax(previous, start - 1));
+    }
+    run(command, last ? previous : start, 0);
 }
 
 // ------------------------------------------------------------ onion skins
@@ -343,6 +505,7 @@ void StudioAnimation::exportAs(const QString &id)
         cfg.setExportConfiguration("ANIMATION_EXPORT", settings);
     }
     if (QAction *render = m_view->actionManager()->actionByName("render_animation")) {
-        render->trigger();
+        // Queued: the dialog should not open inside the tap that asked for it.
+        QMetaObject::invokeMethod(render, "trigger", Qt::QueuedConnection);
     }
 }

@@ -40,18 +40,22 @@ QHash<int, QByteArray> StudioPresetModel::roleNames() const
 QVariant StudioPresetModel::data(const QModelIndex &index, int role) const
 {
     if (role == NameRole) {
-        // Preset names look like "b)_Basic-1"; the prefix is only for sorting.
-        QString name = QIdentityProxyModel::data(index, Qt::UserRole + KisAbstractResourceModel::Name).toString();
-        const int bracket = name.indexOf(QLatin1Char(')'));
-        if (bracket > 0 && bracket <= 2) {
-            name = name.mid(bracket + 1);
-        }
-        return name.replace(QLatin1Char('_'), QLatin1Char(' ')).trimmed();
+        return cleanName(QIdentityProxyModel::data(index, Qt::UserRole + KisAbstractResourceModel::Name).toString());
     }
     if (role == ResourceIdRole) {
         return QIdentityProxyModel::data(index, Qt::UserRole + KisAbstractResourceModel::Id);
     }
     return QIdentityProxyModel::data(index, role);
+}
+
+QString StudioPresetModel::cleanName(QString name)
+{
+    // Preset names look like "b)_Basic-1"; the prefix is only for sorting.
+    const int bracket = name.indexOf(QLatin1Char(')'));
+    if (bracket > 0 && bracket <= 2) {
+        name = name.mid(bracket + 1);
+    }
+    return name.replace(QLatin1Char('_'), QLatin1Char(' ')).trimmed();
 }
 
 KisPaintOpPresetSP StudioPresetModel::presetAt(int row) const
@@ -155,7 +159,7 @@ QString StudioToolModel::sectionTitle(const QString &section)
     if (section.endsWith(QLatin1String("Shape"))) return i18n("Paint and draw");
     if (section == QLatin1String("main")) return i18n("Vector and text");
     if (section.endsWith(QLatin1String("Transform"))) return i18n("Move and transform");
-    if (section.endsWith(QLatin1String("Fill"))) return i18n("Fill and colour");
+    if (section.endsWith(QLatin1String("Fill"))) return i18n("Fill and color");
     if (section.endsWith(QLatin1String("View"))) return i18n("Guides and references");
     if (section.endsWith(QLatin1String("Select"))) return i18n("Select");
     return i18n("Zoom and pan");
@@ -203,10 +207,15 @@ QString StudioToolModel::toolText(const QString &id) const
     if (!tool) {
         return QString();
     }
-    QString text = StudioCommandModel::cleanText(tool->toolTip());
-    static const QString suffix = QStringLiteral(" Tool");
-    if (text.endsWith(suffix)) {
-        text.chop(suffix.size());
+    QString text = StudioCommandModel::cleanText(tool->toolTip()).section(QLatin1Char('\n'), 0, 0).section(QLatin1Char(':'), 0, 0).trimmed();
+    if (id == QLatin1String("KisToolTransform")) {
+        return i18n("Transform"); // its tooltip is a whole sentence
+    }
+    // The panel already says "tools" and "select"; short names fit the buttons.
+    for (const QString &suffix : {QStringLiteral(" Tool"), QStringLiteral(" Selection")}) {
+        if (text.endsWith(suffix)) {
+            text.chop(suffix.size());
+        }
     }
     return text;
 }

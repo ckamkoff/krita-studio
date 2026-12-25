@@ -7,12 +7,22 @@
 #include "StudioModels.h"
 
 #include <QAction>
+#include <QFile>
 #include <QIcon>
 #include <QPainter>
 
 #include <KisResourceModel.h>
 #include <KisTagFilterResourceProxyModel.h>
 #include <kis_icon_utils.h>
+
+namespace {
+/// Our own drawings first, then Krita's icon set.
+QIcon namedIcon(const QString &name)
+{
+    const QString own = QStringLiteral(":/studiotouch/icons/%1.svg").arg(name);
+    return QFile::exists(own) ? QIcon(own) : KisIconUtils::loadIcon(name);
+}
+}
 
 // Requests without "asynchronous" run in the GUI thread for QQuickWidget,
 // which is what the models below need.
@@ -63,11 +73,11 @@ QImage StudioImageProvider::requestImage(const QString &id, QSize *size, const Q
         }
         QIcon icon;
         if (kind == QLatin1String("icon")) {
-            icon = KisIconUtils::loadIcon(rest);
+            icon = namedIcon(rest);
         } else {
             const QString name = m_bridge->actionIconName(rest);
             if (!name.isEmpty()) {
-                icon = KisIconUtils::loadIcon(name);
+                icon = namedIcon(name);
             } else if (QAction *action = m_bridge->findAction(rest)) {
                 icon = action->icon();
             }

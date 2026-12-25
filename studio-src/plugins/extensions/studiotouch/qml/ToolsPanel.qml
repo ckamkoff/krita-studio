@@ -6,14 +6,9 @@ import "."
 
 Item {
     id: root
-    implicitWidth: 440
-    implicitHeight: Math.min(720, content.height)
+    implicitWidth: 516
+    implicitHeight: Math.min(790, content.height)
 
-    ListView {
-        id: hidden   // groups the flat tool list into sections
-        visible: false
-        model: studio.tools
-    }
     Flickable {
         anchors.fill: parent
         contentHeight: content.height
@@ -43,7 +38,7 @@ Item {
                         Repeater {
                             model: modelData.tools
                             IconButton {
-                                width: content.width / 5; height: 66
+                                width: content.width / 6; height: 76
                                 actionId: modelData.id
                                 label: modelData.text
                                 onClicked: studio.closePanel()

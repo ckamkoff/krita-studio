@@ -8,8 +8,13 @@
 #include "StudioOverlay.h"
 #include "StudioRadialFilter.h"
 
+#include <QCoreApplication>
 #include <QMenu>
+#include <QMdiArea>
 #include <QMenuBar>
+#include <QResizeEvent>
+#include <QStackedWidget>
+#include <QTabBar>
 #include <QTimer>
 #include <QToolButton>
 
@@ -66,6 +71,14 @@ void StudioTouchPlugin::init()
         connect(m_canvasOnly, &QAction::toggled, this, &StudioTouchPlugin::slotCanvasOnlyToggled, Qt::QueuedConnection);
     }
 
+    // Krita puts its saved window layout back when the window first shows and
+    // when the welcome page makes way for a document. Hiding everything before
+    // that would be undone again, so apply() waits for both.
+    w->installEventFilter(this);
+    if (QStackedWidget *pages = qobject_cast<QStackedWidget *>(w->centralWidget())) {
+        connect(pages, &QStackedWidget::currentChanged, this, &StudioTouchPlugin::slotViewChanged);
+    }
+
     // Added here and not through krita5.xmlgui, because a user who has ever
     // customised a toolbar gets a private copy of that file that would not
     // have our entry.
@@ -85,6 +98,21 @@ void StudioTouchPlugin::init()
     back->show();
 
     slotModeChanged();
+}
+
+bool StudioTouchPlugin::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::Show && watched == window()) {
+        slotViewChanged();
+    }
+    return KisActionPlugin::eventFilter(watched, event);
+}
+
+bool StudioTouchPlugin::layoutSettled() const
+{
+    const KisMainWindow *w = window();
+    const QStackedWidget *pages = w ? qobject_cast<QStackedWidget *>(w->centralWidget()) : nullptr;
+    return w && w->isVisible() && (!pages || pages->currentIndex() != 0);
 }
 
 bool StudioTouchPlugin::wantTouch() const
@@ -123,6 +151,29 @@ void StudioTouchPlugin::setCanvasOnly(bool on)
     viewManager()->setShowFloatingMessage(true);
 }
 
+void StudioTouchPlugin::setTabsHidden(bool hidden)
+{
+    // One file at a time fills the tablet; the name in the corner lists the
+    // others. QMdiArea reserves the tab bar's height even while it is hidden,
+    // so the tabs are made zero high instead.
+    QMdiArea *area = window() ? window()->findChild<QMdiArea *>() : nullptr;
+    QTabBar *tabs = area ? area->findChild<QTabBar *>() : nullptr;
+    if (!tabs || hidden == m_tabStyle.isValid()) {
+        return;
+    }
+    if (hidden) {
+        m_tabStyle = tabs->styleSheet();
+        tabs->setStyleSheet(QStringLiteral(
+            "QTabBar { max-height: 0px; } QTabBar::tab { height: 0px; margin: 0px; padding: 0px; border: 0px; }"));
+    } else {
+        tabs->setStyleSheet(m_tabStyle.toString());
+        m_tabStyle = QVariant();
+    }
+    // Makes QMdiArea measure its tab bar again.
+    QResizeEvent resize(area->size(), area->size());
+    QCoreApplication::sendEvent(area, &resize);
+}
+
 void StudioTouchPlugin::apply()
 {
     KisMainWindow *w = window();
@@ -132,12 +183,13 @@ void StudioTouchPlugin::apply()
     m_applying = true;
 
     const bool touch = wantTouch();
-    const bool haveView = w->activeView() && viewManager()->canvasBase();
+    const bool haveView = layoutSettled() && w->activeView() && viewManager()->canvasBase();
     m_toggle->setChecked(touch);
     m_styler->setEnabled(touch);
 
     if (touch && haveView) {
         setCanvasOnly(true);
+        setTabsHidden(true);
         if (!m_overlay) {
             m_overlay = new StudioOverlay(w, m_bridge);
             m_radialFilter->setOverlay(m_overlay);
@@ -150,6 +202,7 @@ void StudioTouchPlugin::apply()
             m_overlay->setActive(false);
         }
         m_radialFilter->setActive(false);
+        setTabsHidden(false);
         if (haveView && !touch) {
             setCanvasOnly(false);
         }
@@ -165,6 +218,7 @@ void StudioTouchPlugin::slotCanvasOnlyToggled(bool on)
     const bool show = on && window() && window()->activeView();
     m_overlay->setActive(show);
     m_radialFilter->setActive(show);
+    setTabsHidden(show);
 }
 
 #include "StudioTouchPlugin.moc"
