@@ -1,0 +1,54 @@
+# Install this branch's newest APK (built by android.yml) on an Android 16
+# emulator and test every bundled plugin inside Krita. The emulator translates
+# arm64 code, so these are the tablet's binaries; its speed says nothing about
+# the tablet's. The APK is signed with a throwaway key made on the spot.
+name: Plugin smoke tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [m2-python]
+    paths:
+      - tests/python/*smoke*
+      - tests/python/studio_smoke/**
+      - .github/workflows/plugin-smoke.yml
+
+concurrency:
+  group: plugin-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: '17' }
+      - name: Newest APK of this branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/android.yml/runs?branch=$GITHUB_REF_NAME&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')"
+          [ -n "$run" ] || { echo "::notice::no successful APK build on $GITHUB_REF_NAME yet, nothing to test"; exit 0; }
+          echo "HAVE_APK=1" >> "$GITHUB_ENV"
+          id="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '[.artifacts[]|select(.name|startswith("krita-studio-"))][0].id')"
+          echo "APK from run $run" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/a.zip"
+          unzip -q "$RUNNER_TEMP/a.zip" -d "$RUNNER_TEMP/apk"; ls -la "$RUNNER_TEMP/apk"
+      - name: Test
+        if: env.HAVE_APK == '1'
+        run: |
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          bash tests/python/run_smoke_test.sh "$(ls "$RUNNER_TEMP"/apk/*.apk | head -1)" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && env.HAVE_APK == '1'
+        with:
+          name: plugin-smoke
+          path: |
+            ${{ runner.temp }}/out
+            /tmp/emulator.log
