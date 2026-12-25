@@ -1,4 +1,4 @@
-From dfeaa482d01a4dafd097f5b2c2a52c49310a465c Mon Sep 17 00:00:00 2001
+From 7bcf2a0aba22dec467bfd74055a09f3947cb4ab7 Mon Sep 17 00:00:00 2001
 From: Krita Studio <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 06:14:04 +0000
 Subject: [PATCH 10/14] Krita Studio: load tuning switches, pen, storage and
@@ -9,14 +9,14 @@ anything reads the settings.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- krita/main.cc                     | 6 ++++++
+ krita/main.cc                     | 8 ++++++++
  libs/global/CMakeLists.txt        | 4 ++++
  libs/global/tests/CMakeLists.txt  | 1 +
  plugins/extensions/CMakeLists.txt | 2 ++
- 4 files changed, 13 insertions(+)
+ 4 files changed, 15 insertions(+)
 
 diff --git a/krita/main.cc b/krita/main.cc
-index e681222..c3ba547 100644
+index e681222..2cd3372 100644
 --- a/krita/main.cc
 +++ b/krita/main.cc
 @@ -39,6 +39,9 @@
@@ -29,16 +29,18 @@ index e681222..c3ba547 100644
  #include <KoConfig.h>
  #include <KoResourcePaths.h>
  #include <kis_config.h>
-@@ -660,6 +663,9 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
+@@ -732,6 +735,11 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
+     // this call sets corresponding fields of QApplication as well
+     KAboutData::setApplicationData(aboutData);
  
-     // first create the application so we can create a pixmap
-     KisApplication app(key, argc, argv);
++    // Not earlier: the name of Krita's settings file comes from the line above.
 +    KisStudioTuning::applySettings();
 +    KisStudioPen::applySwitches();
 +    KisStudioStorage::createFolders();
- 
- #if defined Q_OS_WIN && QT_VERSION > QT_VERSION_CHECK(6, 0, 0)
-     const bool forceWinTab = !KisConfig::useWin8PointerInputNoApp(&kritarc);
++
+     // Note: Qt docs suggest we set organization name, but if we do, we get resource
+     // paths of the form of krita/krita, which is weird.
+     KIS_SAFE_ASSERT_RECOVER(app.organizationName().isEmpty()) {
 diff --git a/libs/global/CMakeLists.txt b/libs/global/CMakeLists.txt
 index 69ad8d5..1f92ea0 100644
 --- a/libs/global/CMakeLists.txt

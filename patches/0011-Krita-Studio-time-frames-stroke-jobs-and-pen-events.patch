@@ -1,4 +1,4 @@
-From 889aa767a7ef9b9917ff87be174dda860989093c Mon Sep 17 00:00:00 2001
+From 65ddd5da5dcb99cf1688880d3aa9751c40226d59 Mon Sep 17 00:00:00 2001
 From: Krita Studio <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 06:14:05 +0000
 Subject: [PATCH 11/14] Krita Studio: time frames, stroke jobs and pen events

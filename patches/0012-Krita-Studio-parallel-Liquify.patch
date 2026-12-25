@@ -1,4 +1,4 @@
-From cd5bdcd9a32b13f1f77ef0c5eb7db051ea49b763 Mon Sep 17 00:00:00 2001
+From 4416cb8aa49405ef290804e9fb70588dfc5df22f Mon Sep 17 00:00:00 2001
 From: Krita Studio <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 06:14:05 +0000
 Subject: [PATCH 12/14] Krita Studio: parallel Liquify
