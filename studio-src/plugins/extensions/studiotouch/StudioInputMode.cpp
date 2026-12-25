@@ -117,7 +117,7 @@ int StudioInputMode::queryHardware() const
         return m_hardware;
     }
     const jint flags = QAndroidJniObject::callStaticMethod<jint>(
-        "org/krita/studio/StudioInputDevices", "query", "(Landroid/app/Activity;)I", activity.object());
+        "org/krita/android/StudioInputDevices", "query", "(Landroid/app/Activity;)I", activity.object());
     QAndroidJniEnvironment env;
     if (env->ExceptionCheck()) {
         env->ExceptionDescribe();

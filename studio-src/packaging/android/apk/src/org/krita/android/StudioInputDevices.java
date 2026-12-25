@@ -4,7 +4,9 @@
  * Krita Studio: what is connected to the tablet, for the automatic switch
  * between the touch and the desktop layout. Called from StudioInputMode.cpp.
  */
-package org.krita.studio;
+// This package, not our own: Krita's ProGuard rules keep org.krita.android only,
+// and a class reached only from C++ would otherwise be stripped.
+package org.krita.android;
 
 import android.app.Activity;
 import android.content.Context;
