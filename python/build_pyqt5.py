@@ -76,6 +76,7 @@ def is_buildable(self):
 def update_buildable_bindings(self):
     # sip-build skips the questions for modules named with --enable, and would
     # then compile features KDE's Qt does not have (desktop OpenGL).
+    self.distinfo = False       # package metadata; nothing on the tablet reads it
     for b in list(self.bindings.values()):
         if not b.is_buildable():
             sys.exit(f"{b.name}: cannot be built against this Qt")

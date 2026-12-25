@@ -28,7 +28,7 @@ esac
 # The finished layer is kept next to KDE's downloads, keyed by everything that
 # goes into it, so later builds skip straight to the install step.
 KEY="$(cat "$REPO_ROOT"/python/versions.env "$REPO_ROOT"/python/requirements-*.txt \
-           "$REPO_ROOT"/python/build_pyqt5.py "${BASH_SOURCE[0]}" "$PREFIX/lib/libQt5Core_$STUDIO_ABI.so" \
+           "$REPO_ROOT"/python/{build_pyqt5,pack_stdlib}.py "${BASH_SOURCE[0]}" "$PREFIX/lib/libQt5Core_$STUDIO_ABI.so" \
        | sha256sum | cut -c1-16)"
 CACHE_DIR="${STUDIO_PY_CACHE:-$KDECI_CACHE_PATH/studio-python}"
 WORK="${STUDIO_PY_WORK:-$KDECI_WORKDIR_PATH/studio-python-$STUDIO_ABI}"
@@ -152,23 +152,7 @@ stage_apk() {
   (cd "$src" && tar cf - --exclude=site-packages --exclude=lib-dynload --exclude=test \
      --exclude=tests --exclude=idlelib --exclude=tkinter --exclude=turtledemo --exclude=ensurepip \
      --exclude='config-*' --exclude=__pycache__ .) | tar xf - -C "$std"
-  "$OUT/host/bin/python$PY_SHORT" - "$std" "$home/python${PY_SHORT/./}.zip" <<'P'
-import compileall, os, py_compile, sys, zipfile
-src, dst = sys.argv[1:]
-# Compiled files next to the sources (where zipimport looks), never re-checked
-# against timestamps. Sources stay in for readable tracebacks.
-if not compileall.compile_dir(src, quiet=1, legacy=True, stripdir=src, workers=0,
-                              invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH):
-    sys.exit("compiling the standard library failed")
-# Stored, not deflated: Python reads its first modules from here before the
-# zlib module can be loaded. The APK compresses it anyway.
-with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as z:
-    for root, dirs, files in os.walk(src):
-        dirs.sort()
-        for f in sorted(files):
-            p = os.path.join(root, f)
-            z.write(p, os.path.relpath(p, src))
-P
+  "$OUT/host/bin/python$PY_SHORT" "$REPO_ROOT/python/pack_stdlib.py" "$std" "$home/python${PY_SHORT/./}.zip"
   cp -a "$src/lib-dynload" "$home/python$PY_SHORT/"
   rm -f "$home/python$PY_SHORT"/lib-dynload/{_test*,_ctypes_test*,_xxtestfuzz*,xxlimited*,xxsubtype*}
   cp -a "$src/site-packages" "$home/python$PY_SHORT/"
