@@ -25,7 +25,7 @@ KisStudioExchange::KisStudioExchange(QObject *parent, const QVariantList &)
     , m_assignments(new KisStudioAssignments(viewManager(), this))
 {
     // One panel for all three in the Studio panel of the touch interface
-    m_share->setProperty("studioTouchSection", i18n("Share and hand in"));
+    m_share->setProperty("studioTouchSection", i18n("Assignments and sharing"));
     m_share->setProperty("studioTouchPanel", QUrl("qrc:/studioexchange/qml/ExchangePanel.qml"));
     m_share->setProperty("studioTouchObject", QVariant::fromValue<QObject *>(m_assignments));
     m_share->setProperty("studioTouchOrder", 20);

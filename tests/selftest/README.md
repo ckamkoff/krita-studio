@@ -23,3 +23,16 @@ in the same build, and a screen as large as the tablet's:
 The test `editor` (brush panel and its test pad) runs the same way. `exchange`
 runs with the others and makes its own assignments; with `STUDIO_TOUCH=1` it
 also saves a picture of the panel.
+
+The test `tools` checks the drawing tools made by `drawing-tools/make_tools.py`:
+every group is there, every tool paints, paint markers cover, alcohol markers
+build up only where strokes cross, and pencils follow the paper and the tilt.
+
+`draw` paints pictures from a list of strokes instead of testing. It is how the
+thumbnails and sample sheets in `drawing-tools/` are made:
+
+    drawing-tools/make_pictures.py thumbs jobs.json
+    KRITA_STUDIO_SELFTEST=/tmp/out KRITA_STUDIO_SELFTEST_ONLY=draw \
+      KRITA_STUDIO_SELFTEST_DRAW=$PWD/jobs.json xvfb-run krita --nosplash
+    drawing-tools/make_pictures.py adopt /tmp/out
+    drawing-tools/make_tools.py

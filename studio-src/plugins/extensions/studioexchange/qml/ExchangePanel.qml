@@ -12,7 +12,8 @@ Column {
     id: root
     width: parent ? parent.width : 380
     spacing: 8
-    property bool listed: !feature.hasCurrent
+    // A long list would push the paper and the shapes out of sight
+    property bool listed: !feature.hasCurrent && feature.count <= 3
     Component.onCompleted: feature.refresh()
 
     TextButton { width: parent.width; height: 44; text: "Share picture"; enabled: feature.hasDocument; onClicked: feature.share() }
@@ -52,6 +53,12 @@ Column {
         color: Theme.soft; font.pixelSize: Theme.text; wrapMode: Text.WordWrap
     }
 
+    TextButton {
+        visible: !feature.hasCurrent && feature.count > 3
+        width: parent.width; height: 44
+        text: root.listed ? "Hide assignments" : "Assignments (" + feature.count + ")"
+        onClicked: root.listed = !root.listed
+    }
     TextButton { visible: !feature.hasAccess; width: parent.width; height: 44; text: "Allow access to the exchange folder"; onClicked: feature.allowAccess() }
     Text {
         visible: root.listed && feature.hasAccess && feature.count === 0
