@@ -15,7 +15,7 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "51790359333"   # the "Android arm64" run whose APK to test
+  RUN_ID: "51793684383"   # the "Android arm64" run whose APK to test
   ANDROID_SERIAL: localhost:5555
 
 jobs:
@@ -95,14 +95,18 @@ jobs:
           sleep 6; shot 11-desktop
           adb shell input keycombination 113 59 39
           sleep 6; shot 12-touch-again
+          adb shell settings put system user_rotation 0
           adb shell am force-stop krita.studio
           adb shell am start -W -n "krita.studio/$activity"
-          sleep 45; shot 13-second-start
+          sleep 60; adb shell input tap 924 1822   # "Close" in the donation dialog
+          sleep 4; adb shell input tap 924 1590    # "OK" in the scale dialog, lower now
+          sleep 4; shot 13-second-start
           adb shell input keycombination 113 42
           sleep 8; shot 14-new-image
           adb shell input keyevent 66       # Enter: "Create"
           sleep 15; shot 15-second-canvas
-          adb shell input stylus swipe 1200 700 1900 1000 700
+          adb shell input stylus swipe 600 900 1200 1000 700
+          adb shell input stylus swipe 600 1100 1200 1200 700
           sleep 3; shot 16-second-first-stroke
 
       - name: Result
