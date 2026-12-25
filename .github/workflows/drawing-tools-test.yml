@@ -99,7 +99,8 @@ jobs:
           adb root; sleep 3; adb connect "$ANDROID_SERIAL"
           name=Krita_Studio_Drawing_Tools.bundle
           unzip -p a.apk "*/$name" > shipped.bundle; md5sum shipped.bundle
-          where="$(adb shell "find /data/data/krita.studio /data/media/0/Android/data/krita.studio -name $name" | tr -d '\r')"
+          where="$(adb shell "find /data/media/0/Android/data/krita.studio -name $name" | tr -d '\r')"
+          # The app's own unpacked copy is in /data/data and stays untouched here
           echo "installed copy: $where"; [ "$(echo "$where" | grep -c .)" = 1 ]
           adb shell md5sum "$where"
           adb shell am force-stop krita.studio
