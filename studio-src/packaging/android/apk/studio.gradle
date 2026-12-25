@@ -38,6 +38,11 @@ if (studioAppId) {
         }
     }
 
+    dependencies {
+        // Pen prediction for the brush outline (StudioBridge.java)
+        implementation 'androidx.input:input-motionprediction:1.0.1'
+    }
+
     logger.lifecycle("Krita Studio: applicationId=${studioAppId} " +
                      "versionCode=${android.defaultConfig.versionCode} " +
                      "versionName=${android.defaultConfig.versionName}")

@@ -12,6 +12,12 @@
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
           xmlns:tools="http://schemas.android.com/tools">
+    <!-- The visible "Krita Studio" folder and direct file access (section 8 of
+         the design). Allowed outside Google Play; the user grants it in
+         Android's settings. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+                     tools:ignore="ScopedStorage" />
+
     <application
             tools:replace="android:label, android:icon, android:roundIcon"
             android:label="Krita Studio"

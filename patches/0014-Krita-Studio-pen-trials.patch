@@ -1,0 +1,64 @@
+From b483a08e59ce720723255beaa7104ce0c5c146d9 Mon Sep 17 00:00:00 2001
+From: Krita Studio <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 06:14:05 +0000
+Subject: [PATCH 14/14] Krita Studio: pen trials
+
+Pen events pass by StudioBridge.java, and the brush outline can be drawn at
+the predicted position. Strokes never use the prediction.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ libs/ui/tool/kis_tool_paint.cc                       | 12 ++++++++++++
+ .../apk/src/org/krita/android/MainActivity.java      |  6 ++++++
+ 2 files changed, 18 insertions(+)
+
+diff --git a/libs/ui/tool/kis_tool_paint.cc b/libs/ui/tool/kis_tool_paint.cc
+index ad19074..50de9ec 100644
+--- a/libs/ui/tool/kis_tool_paint.cc
++++ b/libs/ui/tool/kis_tool_paint.cc
+@@ -65,6 +65,7 @@
+ #include "strokes/kis_color_sampler_stroke_strategy.h"
+ #include "kis_popup_palette.h"
+ #include "kis_paintop_utils.h"
++#include <KisStudioPen.h>
+ 
+ 
+ struct KisToolPaint::Private
+@@ -621,6 +622,17 @@ void KisToolPaint::requestUpdateOutline(const QPointF &outlineDocPoint, const Ko
+         m_outlineDocPoint = outlineDocPoint;
+         m_currentOutline = getOutlinePath(m_outlineDocPoint, event, outlineMode);
+ 
++        // Krita Studio: moves the drawn outline only. getOutlinePath() above
++        // must keep the real position, the brush engine remembers it.
++        const QPointF studioOffset = KisStudioPen::predictedOffset();
++        if (!studioOffset.isNull()) {
++            KisCanvas2 *studioCanvas = static_cast<KisCanvas2*>(canvas());
++            const KisCoordinatesConverter *converter = studioCanvas->coordinatesConverter();
++            const qreal pixelRatio = studioCanvas->canvasWidget()->devicePixelRatioF();
++            m_currentOutline.translate(converter->widgetToImage(studioOffset / pixelRatio)
++                                       - converter->widgetToImage(QPointF()));
++        }
++
+         outlinePixelRect = tryFixBrushOutline(m_currentOutline).boundingRect();
+         outlineDocRect = currentImage()->pixelToDocument(outlinePixelRect);
+ 
+diff --git a/packaging/android/apk/src/org/krita/android/MainActivity.java b/packaging/android/apk/src/org/krita/android/MainActivity.java
+index 093be86..5366bf1 100644
+--- a/packaging/android/apk/src/org/krita/android/MainActivity.java
++++ b/packaging/android/apk/src/org/krita/android/MainActivity.java
+@@ -182,6 +182,12 @@ public class MainActivity extends QtActivity {
+         return super.onKeyUp(keyCode, event);
+     }
+ 
++    @Override
++    public boolean dispatchTouchEvent(MotionEvent event) {
++        StudioBridge.observeMotion(this, event);
++        return super.dispatchTouchEvent(event);
++    }
++
+     @Override
+     public boolean onGenericMotionEvent(MotionEvent event) {
+         // We manually pass these events to the QPA Android because,
+-- 
+2.43.0
+

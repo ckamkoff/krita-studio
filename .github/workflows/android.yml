@@ -32,6 +32,11 @@ on:
         description: Also store KDE's prebuilt libraries as a 90-day artifact
         type: boolean
         default: false
+      variant:
+        description: Compiler tuning. Anything but "full" is for comparison and never published.
+        type: choice
+        default: full
+        options: [full, no-cpu, no-lto, stock, pgo-record]
   push:
     branches: [main]
     paths:
@@ -76,10 +81,16 @@ jobs:
       # Reuse objects no matter which directory or branch they came from.
       CCACHE_NOHASHDIR: "true"
       STUDIO_OUT: /mnt/out
+      # See studio-src/cmake/StudioTuning.cmake
+      VARIANT: ${{ inputs.variant || 'full' }}
+      STUDIO_TUNE_CPU: ${{ (inputs.variant == 'no-cpu' || inputs.variant == 'stock') && '0' || '1' }}
+      STUDIO_LTO: ${{ (inputs.variant == 'no-lto' || inputs.variant == 'stock') && '0' || '1' }}
+      STUDIO_PGO: ${{ inputs.variant == 'pgo-record' && 'record' || 'off' }}
+      STUDIO_LTO_CACHE: /mnt/cache/ccache/thinlto
       STUDIO_LOGCAT: ${{ inputs.logcat && '1' || '0' }}
       HAVE_KEY: ${{ secrets.STUDIO_KEYSTORE_B64 != '' }}
       # Only main publishes. Work branches build and upload a run artifact.
-      PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish) && !inputs.logcat }}
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish) && !inputs.logcat && (inputs.variant || 'full') == 'full' }}
 
     steps:
       - name: Free disk space and prepare /mnt
@@ -204,6 +215,7 @@ jobs:
           export STUDIO_KEYSTORE="$RUNNER_TEMP/studio.keystore"
           printf '%s' "$STUDIO_KEYSTORE_B64" | base64 -d > "$STUDIO_KEYSTORE"
           SUFFIX=""; [ "$STUDIO_LOGCAT" = 1 ] && SUFFIX="-logcat"
+          [ "$VARIANT" = full ] || SUFFIX="$SUFFIX-$VARIANT"
           SIGNED="$STUDIO_OUT/KritaStudio-${{ steps.ver.outputs.name }}-arm64-v8a$SUFFIX.apk"
           bash scripts/sign-apk.sh "$STUDIO_OUT"/*-unsigned.apk "$SIGNED"
           rm -f "$STUDIO_KEYSTORE" "$STUDIO_OUT"/*-unsigned.apk
@@ -215,7 +227,7 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: krita-studio-${{ steps.ver.outputs.name }}${{ inputs.logcat && '-logcat' || '' }}
+          name: krita-studio-${{ steps.ver.outputs.name }}${{ inputs.logcat && '-logcat' || '' }}${{ env.VARIANT != 'full' && format('-{0}', env.VARIANT) || '' }}
           path: /mnt/out/*
           if-no-files-found: error
           retention-days: 30

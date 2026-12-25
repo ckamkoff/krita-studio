@@ -1,0 +1,102 @@
+From c4446eb606b8c51cd62ac5d26a98b59eeca1f209 Mon Sep 17 00:00:00 2001
+From: Krita Studio <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 06:14:05 +0000
+Subject: [PATCH 13/14] Krita Studio: visible autosave folder and direct file
+ access
+
+Both only with Android's all-files access; otherwise nothing changes.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ libs/ui/KisApplication.cpp            | 6 ++++--
+ libs/ui/KisAutoSaveRecoveryDialog.cpp | 3 ++-
+ libs/widgetutils/KoFileDialog.cpp     | 6 ++++++
+ 3 files changed, 12 insertions(+), 3 deletions(-)
+
+diff --git a/libs/ui/KisApplication.cpp b/libs/ui/KisApplication.cpp
+index 2550218..02c06c6 100644
+--- a/libs/ui/KisApplication.cpp
++++ b/libs/ui/KisApplication.cpp
+@@ -83,6 +83,7 @@
+ #include "KisViewManager.h"
+ #include <KisScopedPerformanceLogger.h>
+ #include <KisUsageLogger.h>
++#include <KisStudioStorage.h>
+ 
+ #include <dialogs/KisSessionManagerDialog.h>
+ 
+@@ -1083,7 +1084,7 @@ void KisApplication::executeRemoteArguments(QByteArray message, KisMainWindow *m
+     if (argsCount > 0) {
+         // Loop through arguments
+         for (int argNumber = 0; argNumber < argsCount; ++argNumber) {
+-            QString filename = args.filenames().at(argNumber);
++            QString filename = KisStudioStorage::resolvePickedFile(args.filenames().at(argNumber));
+             // are we just trying to open a template?
+             if (doTemplate) {
+                 documentCreated |= createNewDocFromTemplate(filename, mainWindow);
+@@ -1144,8 +1145,9 @@ void KisApplication::remoteArguments(const QString &message)
+     executeRemoteArguments(unpackedMessage, mw);
+ }
+ 
+-void KisApplication::fileOpenRequested(const QString &url)
++void KisApplication::fileOpenRequested(const QString &pickedUrl)
+ {
++    const QString url = KisStudioStorage::resolvePickedFile(pickedUrl);
+     if (!d->mainWindow) {
+         d->earlyFileOpenEvents.append(url);
+         return;
+diff --git a/libs/ui/KisAutoSaveRecoveryDialog.cpp b/libs/ui/KisAutoSaveRecoveryDialog.cpp
+index 6ad08ac..ae31707 100644
+--- a/libs/ui/KisAutoSaveRecoveryDialog.cpp
++++ b/libs/ui/KisAutoSaveRecoveryDialog.cpp
+@@ -27,6 +27,7 @@
+ #include <QPainter>
+ #include <QCheckBox>
+ #include <kis_debug.h>
++#include <KisStudioStorage.h>
+ 
+ 
+ struct FileItem {
+@@ -281,7 +282,7 @@ QString KisAutoSaveRecoveryDialog::autoSaveLocation()
+     if (!QDir(path).exists()) {
+         QDir().mkpath(path);
+     }
+-    return path;
++    return KisStudioStorage::autosaveFolder(path);
+ #else
+     // On Linux, use a temp file in $HOME then. Mark it with the pid so two instances don't overwrite each other's
+     // autosave file
+diff --git a/libs/widgetutils/KoFileDialog.cpp b/libs/widgetutils/KoFileDialog.cpp
+index d4ad079..105bd2e 100644
+--- a/libs/widgetutils/KoFileDialog.cpp
++++ b/libs/widgetutils/KoFileDialog.cpp
+@@ -24,6 +24,7 @@
+ #include "WidgetUtilsDebug.h"
+ 
+ #include <kis_assert.h>
++#include <KisStudioStorage.h>
+ 
+ #ifdef Q_OS_MACOS
+ #include "KisMacosSecurityBookmarkManager.h"
+@@ -362,6 +363,8 @@ QString KoFileDialog::filename()
+ #endif
+     } while (retryNeeded);
+ 
++    url = KisStudioStorage::resolvePickedFile(url);
++
+     if (!url.isEmpty()) {
+         d->mimeType = KisMimeDatabase::mimeTypeForFile(url, d->type == KoFileDialog::SaveFile ? false : true);
+         saveUsedDir(url, d->dialogName);
+@@ -377,6 +380,9 @@ QStringList KoFileDialog::filenames()
+     if (d->fileDialog->exec() == QDialog::Accepted) {
+         urls = d->fileDialog->selectedFiles();
+     }
++    for (QString &url : urls) {
++        url = KisStudioStorage::resolvePickedFile(url);
++    }
+     if (urls.size() > 0) {
+         saveUsedDir(urls.first(), d->dialogName);
+     }
+-- 
+2.43.0
+

@@ -1,0 +1,2 @@
+# Processor tuning, link-time optimization, PGO (studio-src/cmake/StudioTuning.cmake)
+-DCMAKE_PROJECT_INCLUDE=$STUDIO_SRC/cmake/StudioTuning.cmake

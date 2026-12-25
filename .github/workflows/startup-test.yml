@@ -1,0 +1,98 @@
+# Install a finished APK on Android running in a container and check that it
+# starts. GitHub's arm64 runners have no tablet hardware: this finds crashes,
+# not speed, pen or display problems.
+#
+# Runs when RUN_ID below changes, or by hand once this file is on main.
+name: Startup test
+
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/startup-test.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  RUN_ID: "51743005846"   # the "Android arm64" run whose APK to test
+  ANDROID_SERIAL: localhost:5555
+
+jobs:
+  start:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q adb apksigner zipalign aapt default-jre-headless imagemagick
+          grep -m1 Features /proc/cpuinfo
+          sudo modprobe binder_linux
+          grep binder /proc/filesystems /proc/misc || true
+
+      - name: Get and sign the APK with a throwaway key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -D dl
+          apk="$(find dl -name '*.apk' | head -1)"
+          keytool -genkeypair -keystore t.ks -storepass android -alias t -keyalg RSA -dname CN=test -validity 30
+          zipalign -p 4 "$apk" a.apk
+          apksigner sign --ks t.ks --ks-pass pass:android a.apk
+          aapt dump badging a.apk | grep -E "^package|uses-permission|native-code|launchable"
+          aapt dump badging a.apk | grep -q MANAGE_EXTERNAL_STORAGE
+          unzip -l a.apk | grep -E "kritastudiotuning|kritaglobal"
+
+      - name: Start Android
+        run: |
+          docker run -d --name android --privileged -p 5555:5555 redroid/redroid:14.0.0_64only-latest \
+            androidboot.redroid_width=1848 androidboot.redroid_height=2960 androidboot.redroid_dpi=320 androidboot.redroid_gpu_mode=guest androidboot.use_memfd=1
+          for i in $(seq 60); do
+            adb connect localhost:5555 >/dev/null || true
+            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            sleep 3
+          done
+          if ! adb shell getprop sys.boot_completed | grep 1; then
+            docker ps -a; docker logs android 2>&1 | tail -20
+            docker exec android logcat -d | grep -E " [EF] " | head -60
+            sudo dmesg | tail -30
+            exit 1
+          fi
+
+      - name: Install and start
+        run: |
+          adb install -g a.apk
+          adb shell appops set krita.studio MANAGE_EXTERNAL_STORAGE allow
+          adb logcat -c
+          activity="$(aapt dump badging a.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p")"
+          adb shell am start -W -n "krita.studio/$activity"
+          mkdir -p out
+          for i in $(seq 12); do
+            sleep 15
+            adb exec-out screencap -p > "out/screen-$i.png" || true
+            adb shell pidof krita.studio || { echo "not running after $((i * 15)) s"; break; }
+          done
+
+      - name: Result
+        if: always()
+        run: |
+          mkdir -p out
+          adb logcat -d > out/logcat.txt || true
+          adb logcat -b crash -d | tail -80 || true
+          echo "== Krita Studio"
+          grep -iE "krita\.studio|StudioBridge|StudioTuning|performance hints" out/logcat.txt | grep -v "ActivityTaskManager" | tail -60 || true
+          echo "== folder and settings"
+          adb shell 'ls -R "/sdcard/Krita Studio"' || true
+          # small copies of the first and last picture, readable from the log
+          for f in $(ls -v out/screen-*.png | sed -n '2p;$p'); do
+            echo "PICTURE $f"; convert "$f" -resize 900x900 -quality 60 jpg:- | base64 -w 0; echo
+          done
+          adb shell pidof krita.studio
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: startup-test
+          path: out
+          retention-days: 7
