@@ -38,6 +38,8 @@ enum Switch {
     // Feature switches
     HighRefreshDisplay,
     PerformanceHints,
+    SaveHeat,
+    LateTextPanel,
     ParallelLiquify,
     VisibleAutosave,
     RealFilePaths,

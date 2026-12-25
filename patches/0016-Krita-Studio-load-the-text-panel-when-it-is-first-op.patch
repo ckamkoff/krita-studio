@@ -1,0 +1,72 @@
+From e317f93c1aad48867b64040b3d41d99e39460d04 Mon Sep 17 00:00:00 2001
+From: Krita Studio <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 12:39:10 +0000
+Subject: [PATCH 16/16] Krita Studio: load the text panel when it is first
+ opened
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Pb5RKzdVvKPsysbci4R5J7
+---
+ .../textproperties/TextPropertiesDock.cpp     | 21 +++++++++++++++++++
+ .../textproperties/TextPropertiesDock.h       |  4 ++++
+ 2 files changed, 25 insertions(+)
+
+diff --git a/plugins/dockers/textproperties/TextPropertiesDock.cpp b/plugins/dockers/textproperties/TextPropertiesDock.cpp
+index a81522a..003d98b 100644
+--- a/plugins/dockers/textproperties/TextPropertiesDock.cpp
++++ b/plugins/dockers/textproperties/TextPropertiesDock.cpp
+@@ -15,6 +15,7 @@
+ #include <QColorDialog>
+ 
+ #include <KisQQuickWidget.h>
++#include <KisStudioTuning.h>
+ 
+ #include <KisViewManager.h>
+ #include <kis_canvas_resource_provider.h>
+@@ -43,6 +44,26 @@ TextPropertiesDock::TextPropertiesDock()
+ 
+     m_quickWidget->setMinimumHeight(100);
+ 
++    // Krita Studio: loading the panel takes a large part of Krita's start,
++    // and most people rarely open it. See showEvent().
++    if (!KisStudioTuning::isEnabled(KisStudioTuning::LateTextPanel)) {
++        loadQml();
++    }
++}
++
++void TextPropertiesDock::showEvent(QShowEvent *event)
++{
++    if (m_quickWidget->source().isEmpty()) {
++        loadQml();
++        // The panel fills in its values on this signal only. When it loads
++        // late, the last one has already passed.
++        Q_EMIT d->canvasObserver->textPropertiesChanged();
++    }
++    QDockWidget::showEvent(event);
++}
++
++void TextPropertiesDock::loadQml()
++{
+     m_quickWidget->setSource(QUrl("qrc:/TextProperties.qml"));
+ 
+     if (!m_quickWidget->errors().empty()) {
+diff --git a/plugins/dockers/textproperties/TextPropertiesDock.h b/plugins/dockers/textproperties/TextPropertiesDock.h
+index 43c703a..8e63445 100644
+--- a/plugins/dockers/textproperties/TextPropertiesDock.h
++++ b/plugins/dockers/textproperties/TextPropertiesDock.h
+@@ -33,8 +33,12 @@ public Q_SLOTS:
+     QColor modalColorDialog(QColor oldColor);
+ 
+ 
++protected:
++    void showEvent(QShowEvent *event) override;
+ 
+ private:
++    void loadQml();
++
+     QPointer<KisCanvas2> m_canvas;
+     KisQQuickWidget *m_quickWidget {0};
+ 
+-- 
+2.43.0
+

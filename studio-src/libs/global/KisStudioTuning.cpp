@@ -70,6 +70,16 @@ const QVector<SwitchInfo> &switches()
          i18n("Tell Android when painting needs speed"),
          i18n("Lets the processor speed up when the pen comes near, before the stroke starts."),
          {}},
+        {SaveHeat, "saveHeat", true, false,
+         i18n("Ease off side work when the tablet gets hot"),
+         i18n("Layer thumbnails, overview, histogram and animation frames wait until you pause, so painting stays "
+              "smooth for longer. Nothing you paint is affected."),
+         {}},
+        {LateTextPanel, "lateTextPanel", true, true,
+         i18n("Start faster: load the text panel when it is first opened"),
+         i18n("The Text Properties panel takes a large share of the start, even while it is hidden. "
+              "It opens with a short delay the first time instead."),
+         {}},
         {ParallelLiquify, "parallelLiquify", true, false,
          i18n("Liquify on all processor cores"),
          i18n("Same result as stock Krita, calculated in parallel."),

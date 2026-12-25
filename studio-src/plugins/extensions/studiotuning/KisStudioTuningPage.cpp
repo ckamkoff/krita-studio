@@ -22,6 +22,7 @@
 #include <KisStudioPen.h>
 #include <KisStudioPerf.h>
 #include <KisStudioStorage.h>
+#include <KisStudioThermal.h>
 #include <KisStudioTuning.h>
 
 namespace
@@ -107,6 +108,7 @@ KisStudioTuningPage::KisStudioTuningPage(QWidget *parent)
     connect(copy, &QPushButton::clicked, this, [this]() { QGuiApplication::clipboard()->setText(m_report->text()); });
     connect(reset, &QPushButton::clicked, this, [this]() {
         KisStudioPerf::resetReport();
+        KisStudioThermal::resetReport();
         m_report->setText(KisStudioPerf::report());
     });
 
@@ -143,6 +145,7 @@ void KisStudioTuningPage::savePreferences() const
     }
     KisStudioTuning::applySettings();
     KisStudioPen::applySwitches();
+    KisStudioThermal::applySwitches();
 }
 
 void KisStudioTuningPage::loadPreferences()

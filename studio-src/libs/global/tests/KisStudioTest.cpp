@@ -5,6 +5,8 @@
  */
 #include "KisStudioTest.h"
 
+#include <cmath>
+
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QThread>
@@ -16,6 +18,7 @@
 
 #include <KisStudioPerf.h>
 #include <KisStudioStorage.h>
+#include <KisStudioThermal.h>
 #include <KisStudioTuning.h>
 
 using namespace KisStudioTuning;
@@ -137,6 +140,38 @@ void KisStudioTest::testMeasurements()
     qDebug().noquote() << report;
     QVERIFY(report.contains(QRegularExpression("Drawing one frame: median [5-9]\\.")));
     QVERIFY(report.contains(QRegularExpression("Stroke calculation per frame: median [2-9][0-9]\\.")));
+}
+
+void KisStudioTest::testHeatLevels_data()
+{
+    using namespace KisStudioThermal;
+    QTest::addColumn<int>("before");
+    QTest::addColumn<int>("status");
+    QTest::addColumn<float>("headroom");
+    QTest::addColumn<int>("after");
+
+    QTest::newRow("cool") << int(Normal) << 0 << 0.6f << int(Normal);
+    QTest::newRow("getting warm") << int(Normal) << 0 << 0.86f << int(Warm);
+    QTest::newRow("getting hot") << int(Warm) << 0 << 0.96f << int(Hot);
+    QTest::newRow("straight to hot") << int(Normal) << 0 << 1.2f << int(Hot);
+    QTest::newRow("still hot") << int(Hot) << 0 << 0.92f << int(Hot);
+    QTest::newRow("hot to warm") << int(Hot) << 0 << 0.88f << int(Warm);
+    QTest::newRow("still warm") << int(Warm) << 0 << 0.82f << int(Warm);
+    QTest::newRow("cooled down") << int(Hot) << 0 << 0.7f << int(Normal);
+    // tablets without a forecast
+    QTest::newRow("status only, none") << int(Normal) << 0 << float(NAN) << int(Normal);
+    QTest::newRow("status only, light") << int(Normal) << 1 << float(NAN) << int(Warm);
+    QTest::newRow("status only, severe") << int(Normal) << 3 << float(NAN) << int(Hot);
+    QTest::newRow("nothing known") << int(Hot) << -1 << float(NAN) << int(Normal);
+}
+
+void KisStudioTest::testHeatLevels()
+{
+    QFETCH(int, before);
+    QFETCH(int, status);
+    QFETCH(float, headroom);
+    QFETCH(int, after);
+    QCOMPARE(int(KisStudioThermal::nextLevel(KisStudioThermal::Level(before), status, headroom)), after);
 }
 
 SIMPLE_TEST_MAIN(KisStudioTest)

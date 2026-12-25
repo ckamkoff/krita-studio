@@ -5,6 +5,7 @@
  */
 #include "KisStudioPerf.h"
 
+#include "KisStudioThermal.h"
 #include "KisStudioTuning.h"
 
 #include <algorithm>
@@ -423,6 +424,7 @@ QString report()
                  .arg(!HintApi::instance().valid() ? QStringLiteral("not offered by this tablet")
                           : g.renderHints.isOpen() ? QStringLiteral("active") : QStringLiteral("not active"));
 #endif
+    lines << KisStudioThermal::report();
     QStringList on;
     Q_FOREACH (const KisStudioTuning::SwitchInfo &info, KisStudioTuning::switches()) {
         if (KisStudioTuning::isEnabled(info.id)) on << info.configName;

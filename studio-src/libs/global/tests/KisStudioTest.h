@@ -20,6 +20,8 @@ private Q_SLOTS:
     void testContentUrls_data();
     void testContentUrls();
     void testMeasurements();
+    void testHeatLevels_data();
+    void testHeatLevels();
 };
 
 #endif // KISSTUDIOTEST_H

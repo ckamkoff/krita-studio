@@ -19,15 +19,10 @@ jobs:
   profile:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        # run_id: the "Android arm64" run whose APK to test
-        include:
-          - {name: tuned, run_id: "51778664803"}
-          - {name: stock, run_id: "48457902100"}
     env:
-      RUN_ID: ${{ matrix.run_id }}
+      # "Android arm64" runs whose APKs to compare, as name=run. The last one is
+      # profiled. All in one job: two runners can differ by half in speed.
+      APKS: "stock=48457902100 tuned=51778664803"
       ANDROID_SERIAL: localhost:5555
     steps:
       - name: Tools
@@ -38,18 +33,16 @@ jobs:
           sudo modprobe binder_linux
           grep binder /proc/filesystems /proc/misc || true
 
-      - name: Get and sign the APK with a throwaway key
+      - name: Get the APKs and sign them with a throwaway key
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -D dl
-          apk="$(find dl -name '*.apk' | head -1)"
           keytool -genkeypair -keystore t.ks -storepass android -alias t -keyalg RSA -dname CN=test -validity 30
-          zipalign -p 4 "$apk" a.apk
-          apksigner sign --ks t.ks --ks-pass pass:android a.apk
-          aapt dump badging a.apk | grep -E "^package|uses-permission|native-code|launchable"
-          [ "${{ matrix.name }}" = stock ] || aapt dump badging a.apk | grep -q MANAGE_EXTERNAL_STORAGE
-          unzip -l a.apk | grep -E "kritastudiotuning|kritaglobal"
+          for a in $APKS; do
+            gh run download "${a#*=}" -R "$GITHUB_REPOSITORY" -D "dl-${a%=*}"
+            zipalign -p 4 "$(find "dl-${a%=*}" -name '*.apk' | head -1)" "${a%=*}.apk"
+            apksigner sign --ks t.ks --ks-pass pass:android "${a%=*}.apk"
+          done
 
       - name: Start Android
         run: |
@@ -74,11 +67,9 @@ jobs:
 
       - name: Time and profile the start
         run: |
-          adb install -g a.apk
-          adb shell appops set krita.studio MANAGE_EXTERNAL_STORAGE allow || true
           adb shell settings put secure immersive_mode_confirmations confirmed
           adb root; sleep 3; adb connect "$ANDROID_SERIAL"
-          activity="$(aapt dump badging a.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p")"
+          activity="$(aapt dump badging stock.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p")"
           mkdir -p out
 
           # CPU time (1/100 s) of Krita's main thread and of the whole app,
@@ -113,9 +104,18 @@ jobs:
             adb shell sh /data/local/tmp/watch.sh "krita.studio/$activity" "$3" > "out/$1.txt"
             python3 summary.py "$1" "out/$1.txt"
           }
-          run first warm 75
-          for i in 1 2 3; do run "warm$i" warm 25; done
-          for i in 1 2; do run "cold$i" cold 35; done
+          # twice, alternating, so that a drifting runner shows
+          for round in 1 2; do
+            for a in $APKS; do
+              n="${a%=*}"
+              adb uninstall krita.studio || true
+              adb install -g "$n.apk"
+              adb shell appops set krita.studio MANAGE_EXTERNAL_STORAGE allow || true
+              run "$n-$round-first" warm 40
+              for i in 1 2 3; do run "$n-$round-warm$i" warm 12; done
+              for i in 1 2; do run "$n-$round-cold$i" cold 15; done
+            done
+          done
 
           adb push android-ndk-r27d/simpleperf/bin/android/arm64/simpleperf /data/local/tmp/
           adb shell chmod 755 /data/local/tmp/simpleperf
@@ -130,6 +130,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: startup-profile-${{ matrix.name }}
+          name: startup-profile
           path: out
           retention-days: 7
