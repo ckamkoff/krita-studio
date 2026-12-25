@@ -15,7 +15,11 @@ load_kv() {
 }
 
 load_kv "$REPO_ROOT/KRITA_REF"
+_abi_override="${STUDIO_ABI:-}"
 load_kv "$REPO_ROOT/studio.env"
+# The ABI alone may be overridden from the environment (x86_64 emulator tests).
+[ -z "$_abi_override" ] || export STUDIO_ABI="$_abi_override"
+unset _abi_override
 
 # Toolchain versions. Must match Krita's packaging/android/apk/build.gradle
 # (ndkVersion, buildToolsVersion, targetSdkVersion) at the pinned commit;

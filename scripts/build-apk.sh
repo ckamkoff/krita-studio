@@ -83,9 +83,21 @@ python3 -u krita-deps-management/tools/replace-branch-in-seed-file.py \
   krita-deps-management/latest/krita-deps.yml -p -o branch-corrected-deps.yml -d "$DEPS_BRANCH"
 python3 -u krita-deps-management/tools/generate-deps-file.py -s branch-corrected-deps.yml -o .kde-ci.yml
 
-python3 -u krita-deps-management/ci-utilities/run-ci-build.py --project krita \
-  --branch "$DEPS_BRANCH" --platform "Android/$KDECI_ANDROID_ABI/Qt5/Shared" \
-  --only-build --skip-publishing
+# KDE's build in two steps, so our own dependencies (deps.d/*.sh, e.g. Python)
+# can be built against KDE's prebuilt Qt before Krita is configured. Each
+# script gets the install prefix as its first argument.
+run_ci_build() {
+  python3 -u krita-deps-management/ci-utilities/run-ci-build.py --project krita \
+    --branch "$DEPS_BRANCH" --platform "Android/$KDECI_ANDROID_ABI/Qt5/Shared" "$@"
+}
+run_ci_build --only-deps
+shopt -s nullglob
+for f in "$REPO_ROOT"/deps.d/*.sh; do
+  echo "== deps.d/$(basename "$f")"
+  bash "$f" "$KDECI_WORKDIR_PATH/krita/_install"
+done
+shopt -u nullglob
+run_ci_build --only-build --skip-dependencies-fetch --skip-publishing
 
 python3 -u build-tools/ci-scripts/build-android-package.py
 
