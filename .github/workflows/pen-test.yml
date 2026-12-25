@@ -1,0 +1,117 @@
+# Does the first pen stroke in a new image arrive complete? Paints on Android in
+# a container, once as "adb input" does it and once like a real pen, which
+# hovers before it touches, with Krita's own log of pen events.
+#
+# Runs when this file or the test pen changes, or by hand once it is on main.
+name: Pen test
+
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/pen-test.yml, bench/pen/**]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  pen:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # run_id: the "Android arm64" run whose APK to test
+        include:
+          - {name: tuned, run_id: "51790383586"}
+          - {name: stock, run_id: "48457902100"}
+    env:
+      RUN_ID: ${{ matrix.run_id }}
+      ANDROID_SERIAL: localhost:5555
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q adb apksigner zipalign aapt default-jdk-headless android-sdk-platform-23 imagemagick
+          grep -m1 Features /proc/cpuinfo
+          sudo modprobe binder_linux
+
+      - name: Get and sign the APK with a throwaway key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -D dl
+          apk="$(find dl -name '*.apk' | head -1)"
+          keytool -genkeypair -keystore t.ks -storepass android -alias t -keyalg RSA -dname CN=test -validity 30
+          zipalign -p 4 "$apk" a.apk
+          apksigner sign --ks t.ks --ks-pass pass:android a.apk
+          aapt dump badging a.apk | grep -E "^package|uses-permission|native-code|launchable"
+
+      - name: Start Android
+        run: |
+          docker run -d --name android --privileged -p 5555:5555 redroid/redroid:14.0.0_64only-latest \
+            androidboot.redroid_width=1848 androidboot.redroid_height=2960 androidboot.redroid_dpi=320 androidboot.redroid_gpu_mode=guest androidboot.use_memfd=1
+          for i in $(seq 60); do
+            adb connect localhost:5555 >/dev/null || true
+            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            sleep 3
+          done
+          if ! adb shell getprop sys.boot_completed | grep 1; then
+            docker ps -a; docker logs android 2>&1 | tail -20
+            docker exec android logcat -d | grep -E " [EF] " | head -60
+            sudo dmesg | tail -30
+            exit 1
+          fi
+
+      - name: Build the test pen
+        run: |
+          curl -fsSLo r8.jar https://dl.google.com/dl/android/maven2/com/android/tools/r8/8.5.35/r8-8.5.35.jar
+          jar=/usr/lib/android-sdk/platforms/android-23/android.jar
+          javac -source 8 -target 8 -cp "$jar" -d pen bench/pen/Pen.java
+          java -cp r8.jar com.android.tools.r8.D8 --min-api 30 --lib "$jar" --output pen.jar pen/*.class
+          adb push pen.jar /data/local/tmp/
+
+      - name: Paint
+        run: |
+          adb install -g a.apk
+          adb shell appops set krita.studio MANAGE_EXTERNAL_STORAGE allow || true
+          adb shell settings put secure immersive_mode_confirmations confirmed
+          activity="$(aapt dump badging a.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p")"
+          mkdir -p out
+          shot() { adb exec-out screencap -p > "out/$1.png"; }
+          pen() { adb shell app_process -cp /data/local/tmp/pen.jar / Pen "$@"; }
+          adb shell am start -W -n "krita.studio/$activity"
+          sleep 60; adb shell input tap 924 1555; sleep 5   # "OK" in the interface scale dialog
+
+          for how in pen-40 pen-120 input; do
+            adb shell am force-stop krita.studio; sleep 2
+            adb shell am start -W -n "krita.studio/$activity"
+            sleep 30
+            adb shell input tap 924 1822; sleep 4           # donation dialog
+            adb shell input tap 924 1590; sleep 4           # interface scale dialog
+            adb shell input keycombination 113 59 48; sleep 4   # Ctrl+Shift+T: log pen events
+            shot "$how-0-log-on"
+            adb shell input tap 922 1566; sleep 2          # its message
+            adb shell input keycombination 113 42; sleep 10 # new image
+            adb shell input tap 1404 1859; sleep 20         # "Create"
+            shot "$how-1-canvas"
+            adb logcat -c
+            for y in 900 1050 1200; do
+              case $how in
+                input) adb shell input stylus swipe 600 $y 1200 $((y + 60)) 700 ;;
+                pen-*) pen "${how#pen-}" 600 $y 1200 $((y + 60)) 700 ;;   # hovers this many ms
+              esac
+              sleep 1
+            done
+            sleep 3; shot "$how-2-painted"
+            echo "== LOG $how"
+            adb logcat -d --pid="$(adb shell pidof krita.studio | tr -d '\r')" | cut -c1-260 | awk 'NR <= 70'
+          done
+
+      - name: Pictures
+        if: always()
+        run: |
+          for f in out/*.png; do
+            echo "PICTURE $f"; convert "$f" -resize 900x900 -quality 60 jpg:- | base64 -w 0; echo
+          done
