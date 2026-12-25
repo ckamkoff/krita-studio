@@ -31,7 +31,7 @@ sleep "${FIRST_START_WAIT:-40}"; snap first-start
 tap() {
   local b
   adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
-  b="$(adb shell cat /data/local/tmp/ui.xml 2>/dev/null | tr '>' '\n' | grep -iE "text=\"($1)\"" | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | head -1)"
+  b="$(adb shell cat /data/local/tmp/ui.xml 2>/dev/null | tr '>' '\n' | grep -iE "text=\"($1)\"" | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | head -1)" || true
   [ -n "$b" ] || return 0
   set -- $b; echo "tap $((($1 + $3) / 2)) $((($2 + $4) / 2))"
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 3
