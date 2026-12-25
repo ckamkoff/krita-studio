@@ -15,7 +15,7 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "51837928442"   # the "Android arm64" run whose APK to test
+  RUN_ID: "51858646152"   # the "Android arm64" run whose APK to test
   ANDROID_SERIAL: localhost:5555
 
 jobs:
@@ -89,7 +89,8 @@ jobs:
           brush 1252 1327 641 07-pencils; stroke 1200          # Shading pencil
           brush 496 1138 400 08-crayons; stroke 1350
           brush 1336 1138 400 09-pens; stroke 1500
-          tap 1672 80 6; tap 1339 1040; tap 1672 80             # "Cartridge sketch" paper
+          tap 1672 80 6; adb shell input swipe 1150 1500 1150 1212 1500; sleep 2
+          tap 1339 1220; tap 1672 80                           # "Cartridge sketch" paper
           brush 1084 1327 641 10-paint-markers; stroke 1700
           brush 1252 1327 641 11-pencils; stroke 1850
           brush 916 1138 400 12-ink-markers; stroke 2000
