@@ -4,10 +4,12 @@
 #include "StudioOverlay.h"
 #include "StudioAction.h"
 #include "StudioBridge.h"
+#include "StudioBrushEditor.h"
 #include "StudioImageProvider.h"
 
 #include <QEvent>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -22,6 +24,7 @@
 #include <KisViewManager.h>
 #include <kis_canvas_resource_provider.h>
 #include <kis_debug.h>
+#include <kis_scratch_pad.h>
 
 // Comes with the paper and QuickShape work; the interface also builds without.
 #if __has_include(<studio/KisStudioColorDrop.h>)
@@ -32,6 +35,7 @@
 namespace {
 const int MARGIN = 12;
 const int GAP = 10;
+const int PAD_HEIGHT = 230;
 
 /**
  * QQuickWidget passes the focus on by sending itself a Tab key, also when it
@@ -78,6 +82,46 @@ protected:
 private:
     std::function<void()> m_tapped;
 };
+
+/**
+ * The card below the brush panel to try the brush on. Krita's own scratchpad,
+ * so it paints with the real brush and the pen's pressure. It is no part of
+ * the QML panel, because an ordinary widget can't lie on top of one.
+ */
+class TestPad : public QWidget
+{
+public:
+    TestPad(QWidget *parent, KisViewManager *view)
+        : QWidget(parent)
+        , m_pad(new KisScratchPad(this))
+    {
+        setFocusPolicy(Qt::NoFocus);
+        m_pad->setFocusPolicy(Qt::NoFocus);
+        m_pad->setupScratchPad(view->canvasResourceProvider(), Qt::white);
+        hide();
+    }
+
+    void clear() { m_pad->fillDefault(); }
+
+protected:
+    void resizeEvent(QResizeEvent *) override
+    {
+        m_pad->setGeometry(rect().adjusted(6, 6, -6, -6));
+        // Fills what is in sight
+        clear();
+    }
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.fillRect(rect(), QColor(0x26, 0x26, 0x26));
+        painter.setPen(QColor(0x45, 0x45, 0x45));
+        painter.drawRect(rect().adjusted(0, 0, -1, -1));
+    }
+    void mousePressEvent(QMouseEvent *event) override { event->accept(); }
+
+private:
+    KisScratchPad *m_pad;
+};
 }
 
 StudioOverlay::StudioOverlay(KisMainWindow *window, StudioBridge *bridge)
@@ -123,6 +167,10 @@ StudioOverlay::StudioOverlay(KisMainWindow *window, StudioBridge *bridge)
         return true;
     });
 #endif
+
+    TestPad *pad = new TestPad(window, window->viewManager());
+    m_testPad = pad;
+    connect(bridge->brushEditor(), &StudioBrushEditor::padCleared, pad, [pad]() { pad->clear(); });
 
     m_layoutTimer.setSingleShot(true);
     m_layoutTimer.setInterval(0);
@@ -290,9 +338,11 @@ void StudioOverlay::layout()
                      railRect.center().y() - hud.height() / 2, hud.width(), hud.height()));
 
     const QSize panel = implicitSize(Panel);
-    const int panelHeight = qMin(panel.height(), bottom - belowBars);
     // Each panel opens under the bar that holds its button.
     const QString name = m_bridge->panel();
+    const bool withPad = shouldShow(Panel) && name == QLatin1String("brush");
+    const int panelBottom = withPad ? bottom - PAD_HEIGHT - GAP : bottom;
+    const int panelHeight = qMin(panel.height(), panelBottom - belowBars);
     const bool fromMenuBar = name == QLatin1String("settings")
         || (name == QLatin1String("commands") && m_bridge->editingSlot().isEmpty());
     int panelLeft = left ? a.left() : a.right() - panel.width() + 1;
@@ -300,6 +350,15 @@ void StudioOverlay::layout()
         panelLeft = left ? railRect.left() - GAP - panel.width() : railRect.right() + 1 + GAP;
     }
     place(Panel, QRect(panelLeft, belowBars, panel.width(), panelHeight));
+    if (withPad) {
+        m_testPad->setGeometry(panelLeft, belowBars + panelHeight + GAP, panel.width(), PAD_HEIGHT);
+        if (!m_testPad->isVisible()) {
+            m_testPad->show();
+            m_testPad->raise();
+        }
+    } else {
+        m_testPad->hide();
+    }
 
     const QSize tab = implicitSize(FocusTab);
     place(FocusTab, QRect(left ? QPoint(full.right() - tab.width() + 1, full.top()) : full.topLeft(), tab));

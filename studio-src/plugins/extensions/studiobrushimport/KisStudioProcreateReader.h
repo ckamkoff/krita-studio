@@ -7,6 +7,7 @@
 #define KISSTUDIOPROCREATEREADER_H
 
 #include <QImage>
+#include <QSharedPointer>
 #include <QString>
 #include <QVariantMap>
 #include <QVector>
@@ -21,6 +22,8 @@ struct KisStudioProcreateBrush {
     /// White paints. Null when the brush uses an image that only exists inside Procreate.
     QImage shape;
     QImage grain;
+    /// The second tip of a dual brush, null for ordinary brushes
+    QSharedPointer<KisStudioProcreateBrush> second;
 
     qreal number(const QString &key, qreal fallback) const;
 };

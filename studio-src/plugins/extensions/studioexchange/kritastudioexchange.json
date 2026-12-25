@@ -1,0 +1,9 @@
+{
+    "Id": "Krita Studio Exchange",
+    "Type": "Service",
+    "X-KDE-Library": "kritastudioexchange",
+    "X-KDE-ServiceTypes": [
+        "Krita/ViewPlugin"
+    ],
+    "X-Krita-Version": "28"
+}

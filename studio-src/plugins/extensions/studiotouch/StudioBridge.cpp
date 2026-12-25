@@ -3,6 +3,7 @@
  */
 #include "StudioBridge.h"
 #include "StudioAnimation.h"
+#include "StudioBrushEditor.h"
 #include "StudioInputMode.h"
 #include "StudioLayerModel.h"
 #include "StudioModels.h"
@@ -28,6 +29,8 @@
 #include <KoColor.h>
 #include <KoToolManager.h>
 #include <kis_canvas2.h>
+#include <kis_config.h>
+#include <kis_config_notifier.h>
 #include <kis_canvas_resource_provider.h>
 #include <kis_image_config.h>
 #include <kis_coordinates_converter.h>
@@ -95,6 +98,7 @@ StudioBridge::StudioBridge(KisViewManager *view, StudioInputMode *inputMode, QOb
     m_commands = new StudioCommandModel(view, this);
     m_features = new StudioFeatureModel(view, this);
     m_animation = new StudioAnimation(view, this);
+    m_brushEditor = new StudioBrushEditor(view, this);
 
     m_leftHanded = config().readEntry("leftHanded", false);
     m_animationStrip = config().readEntry("animationStrip", false);
@@ -108,6 +112,7 @@ StudioBridge::StudioBridge(KisViewManager *view, StudioInputMode *inputMode, QOb
     connect(resources, &KisCanvasResourceProvider::sigBGColorChanged, this, &StudioBridge::colorChanged);
     connect(KoToolManager::instance(), &KoToolManager::changedTool, this, &StudioBridge::toolChanged);
     connect(inputMode, &StudioInputMode::changed, this, &StudioBridge::settingsChanged);
+    connect(KisConfigNotifier::instance(), &KisConfigNotifier::touchPaintingChanged, this, &StudioBridge::settingsChanged);
 }
 
 StudioBridge::~StudioBridge()
@@ -325,6 +330,7 @@ void StudioBridge::setPanel(const QString &panel)
         m_tools->rebuild();
     }
     m_layers->setLive(panel == QLatin1String("layers"));
+    m_brushEditor->setLive(panel == QLatin1String("brush"));
     Q_EMIT ownStateChanged();
 }
 
@@ -360,6 +366,7 @@ void StudioBridge::setFocusMode(bool on)
     if (on) {
         m_panel.clear();
         m_layers->setLive(false);
+        m_brushEditor->setLive(false);
     }
     Q_EMIT ownStateChanged();
 }
@@ -396,6 +403,20 @@ void StudioBridge::setAutoSwitch(bool on)
     m_inputMode->setAutoSwitch(on);
 }
 
+bool StudioBridge::penOnly() const
+{
+    return KisConfig(true).touchPainting() == KisConfig::TOUCH_PAINTING_DISABLED;
+}
+
+void StudioBridge::setPenOnly(bool on)
+{
+    if (penOnly() == on) {
+        return;
+    }
+    // Also emits touchPaintingChanged()
+    KisConfig(false).setTouchPainting(on ? KisConfig::TOUCH_PAINTING_DISABLED : KisConfig::TOUCH_PAINTING_ENABLED);
+}
+
 QString StudioBridge::hardwareText() const
 {
     return m_inputMode->hardwareText();
@@ -408,6 +429,7 @@ QObject *StudioBridge::tools() const { return m_tools; }
 QObject *StudioBridge::commands() const { return m_commands; }
 QObject *StudioBridge::features() const { return m_features; }
 QObject *StudioBridge::animation() const { return m_animation; }
+QObject *StudioBridge::brush() const { return m_brushEditor; }
 
 // ---------------------------------------------------------------- actions
 

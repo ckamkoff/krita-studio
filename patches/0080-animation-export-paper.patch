@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Krita Studio <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 18:40:00 +0000
+Subject: [PATCH] Animation export: take the paper along
+
+Frames are saved from an image of their own that didn't know about the paper.
+---
+ libs/ui/KisAsyncAnimationFramesSavingRenderer.cpp | 14
+ 1 file changed, 14 insertions(+)
+
+diff --git a/libs/ui/KisAsyncAnimationFramesSavingRenderer.cpp b/libs/ui/KisAsyncAnimationFramesSavingRenderer.cpp
+index c95d42a..376df9d 100644
+--- a/libs/ui/KisAsyncAnimationFramesSavingRenderer.cpp
++++ b/libs/ui/KisAsyncAnimationFramesSavingRenderer.cpp
+@@ -12,6 +12,8 @@
+ #include "KisPart.h"
+ #include "KisDocument.h"
+ #include "kis_time_span.h"
++#include "kis_annotation.h"
++#include "studio/KisStudioPaper.h"
+ #include "kis_paint_layer.h"
+ 
+ #include <kis_debug.h>
+@@ -41,16 +43,22 @@ struct KisAsyncAnimationFramesSavingRenderer::Private
+                                               QString());
+ 
+         savingImage->setResolution(image->xRes(), image->yRes());
++        // Krita Studio: exported frames may show the paper, as other exports do
++        if (KisAnnotationSP paper = image->annotation(QStringLiteral("krita_studio_paper"))) {
++            savingImage->addAnnotation(paper->clone());
++        }
+         savingDoc->setCurrentImage(savingImage);
+ 
+         KisPaintLayer* paintLayer = new KisPaintLayer(savingImage, "paint device", 255);
+         savingImage->addNode(paintLayer, savingImage->root(), KisLayerSP(0));
+ 
+         savingDevice = paintLayer->paintDevice();
++        showsPaper = KisStudioPaper::addToImageForExport(savingImage);
+     }
+ 
+     QScopedPointer<KisDocument> savingDoc;
+     KisPaintDeviceSP savingDevice;
++    bool showsPaper {false};
+ 
+     KisTimeSpan range;
+     int sequenceNumberingOffset = 0;
+@@ -100,6 +108,12 @@ void KisAsyncAnimationFramesSavingRenderer::frameCompletedCallback(int frame, co
+     }
+ 
+     m_d->savingDevice->makeCloneFromRough(image->projection(), image->bounds());
++    if (m_d->showsPaper) {
++        // With a layer on top the picture has to be put together again for every frame
++        KisImageSP savingImage = m_d->savingDoc->image();
++        savingImage->refreshGraphAsync(savingImage->root());
++        savingImage->waitForDone();
++    }
+ 
+     KisImportExportErrorCode status = ImportExportCodes::OK;
+ 
+-- 
+2.43.0
+

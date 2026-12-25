@@ -3,6 +3,5 @@
 <qresource prefix="/studiotools">
     <file>qml/PaperPanel.qml</file>
     <file>qml/ShapePanel.qml</file>
-    <file>qml/PanelSlider.qml</file>
 </qresource>
 </RCC>

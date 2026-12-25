@@ -3,7 +3,9 @@
  *
  *  SPDX-License-Identifier: GPL-2.0-or-later
  */
+#include <QAbstractItemModel>
 #include <QApplication>
+#include <QBuffer>
 #include <QDir>
 #include <QDockWidget>
 #include <QElapsedTimer>
@@ -37,6 +39,8 @@
 #include <KisDocument.h>
 #include <KisMainWindow.h>
 #include <KisPart.h>
+#include <KisReferenceImage.h>
+#include <KisReferenceImagesLayer.h>
 #include <KisResourceModel.h>
 #include <KisTagModel.h>
 #include <KisTagResourceModel.h>
@@ -49,6 +53,8 @@
 #include <KoZoomMode.h>
 #include <brushengine/kis_paintop_preset.h>
 #include <brushengine/kis_paintop_settings.h>
+#include <animation/KisAnimationRender.h>
+#include <animation/KisAnimationRenderingOptions.h>
 #include <kis_annotation.h>
 #include <kis_canvas2.h>
 #include <kis_canvas_decoration.h>
@@ -90,9 +96,11 @@ private Q_SLOTS:
         if (want("save")) testSaving();
         if (want("docker")) testDocker();
         if (only.contains("touch")) testTouchPanel(); // needs the studiotouch plugin and STUDIO_TOUCH=1
+        if (only.contains("editor")) testBrushEditor(); // the same
         if (want("shape")) testQuickShape();
         if (want("drop")) testColorDrop();
         if (want("brushes")) testBrushImport();
+        if (want("exchange")) testExchange();
         if (want("tools")) testDrawingTools();
         if (only.contains("draw")) drawPictures(qEnvironmentVariable("KRITA_STUDIO_SELFTEST_DRAW"));
 
@@ -441,6 +449,16 @@ private:
         auto find = [&](const QString &text) {
             QQuickItem *item = findItem(panel->rootObject(), text);
             check(item, "in the panel: " + text);
+            for (QQuickItem *view = item ? item->parentItem() : nullptr; view; view = view->parentItem()) {
+                // As a finger would: move the panel until the whole row can be seen
+                if (!view->inherits("QQuickFlickable") || view->property("contentHeight").toReal() <= view->height()) continue;
+                const qreal bottom = view->mapFromItem(item, QPointF(0, item->height())).y();
+                const qreal top = view->mapFromItem(item, QPointF()).y();
+                const qreal move = top < 0 ? top : qMax(0.0, bottom - view->height());
+                view->setProperty("contentY", view->property("contentY").toReal() + move);
+                wait(100);
+                break;
+            }
             return item;
         };
         auto drag = [&](QQuickItem *item, QPointF from, QPointF to) {
@@ -553,6 +571,246 @@ private:
         screen("touch-shapes");
     }
 
+    /// The brush panel of the touch interface and its test pad
+    void testBrushEditor()
+    {
+        newDocument(700, 500);
+        wait(1500);
+        usePreset("b) Basic-5 Size", 40);
+        QObject *bridge = nullptr;
+        QQuickWidget *panel = nullptr;
+        for (QQuickWidget *widget : viewManager()->mainWindow()->findChildren<QQuickWidget *>()) {
+            if (QObject *studio = widget->rootContext()->contextProperty("studio").value<QObject *>()) bridge = studio;
+            if (widget->source().path().endsWith("/Panel.qml")) panel = widget;
+        }
+        check(bridge && panel, "the touch interface is there");
+        if (!bridge || !panel) return;
+        check(bridge->property("penOnly").toBool(), "only the pen paints at first");
+        bridge->setProperty("penOnly", false);
+        check(!bridge->property("penOnly").toBool(), "and fingers too after the switch");
+        bridge->setProperty("penOnly", true);
+
+        QMetaObject::invokeMethod(bridge, "togglePanel", Q_ARG(QString, "brushes"));
+        wait(2500);
+        QGuiApplication::primaryScreen()->grabWindow(0).save(m_out + "/editor-brushes.png");
+        QMetaObject::invokeMethod(bridge, "togglePanel", Q_ARG(QString, "brush"));
+        wait(1500);
+        auto screen = [&](const QString &name) {
+            wait(300);
+            QGuiApplication::primaryScreen()->grabWindow(0).save(m_out + "/" + name + ".png");
+        };
+        auto drag = [&](const QString &label, qreal from, qreal to) {
+            // Rows further down only exist once the list has moved there
+            QQuickItem *item = findItem(panel->rootObject(), label);
+            for (QQuickItem *list : panel->rootObject()->findChildren<QQuickItem *>()) {
+                if (!list->inherits("QQuickListView") || !list->isVisible()) continue;
+                for (qreal y = 0; y < 900; y += 60) {
+                    list->setProperty("contentY", y);
+                    wait(30);
+                    item = findItem(panel->rootObject(), label);
+                    if (item && list->mapFromItem(item, QPointF(0, item->height())).y() < list->height()) break;
+                }
+            }
+            check(item, "in the brush panel: " + label);
+            if (!item) return;
+            auto global = [&](qreal part) { return panel->mapToGlobal(item->mapToScene(QPointF(part * item->width(), 0.5 * item->height())).toPoint()); };
+            const QPoint start = global(from), end = global(to);
+            mouse(panel, QEvent::MouseButtonPress, start);
+            for (int i = 1; i <= 8 && start != end; i++) {
+                mouse(panel, QEvent::MouseMove, start + (end - start) * i / 8);
+                wait(20);
+            }
+            mouse(panel, QEvent::MouseButtonRelease, end);
+            wait(250);
+        };
+        auto settings = [&]() { return viewManager()->canvasResourceProvider()->currentPreset()->settings(); };
+        screen("editor-open");
+        check(settings()->hasProperty("SizeSensor"), "the brush has a size setting");
+        drag("Thinner with a light touch", 0.9, 0.5);
+        const QString curve = settings()->getString("SizeSensor") + settings()->getString("SizecommonCurve");
+        const QModelIndex none;
+        QAbstractItemModel *rows = qobject_cast<QAbstractItemModel *>(bridge->property("brush").value<QObject *>());
+        check(rows && rows->rowCount(none) > 5, QString("%1 settings").arg(rows ? rows->rowCount(none) : 0));
+        if (!rows) return;
+        auto position = [&](const QString &label) {
+            for (int i = 0; i < rows->rowCount(none); i++) {
+                const QModelIndex row = rows->index(i, 0);
+                if (row.data(rows->roleNames().key("label")).toString() == label) return row.data(rows->roleNames().key("position")).toReal();
+            }
+            return -1.0;
+        };
+        check(qAbs(position("Thinner with a light touch") - 0.5) < 0.03,
+              QString("half as thin: %1, %2").arg(position("Thinner with a light touch")).arg(curve.left(200)));
+        const qreal size = settings()->paintOpSize();
+        drag("Size", 0.2, 0.4);
+        check(!qFuzzyCompare(size, settings()->paintOpSize()), QString("size follows the finger: %1 to %2").arg(size).arg(settings()->paintOpSize()));
+        drag("Scatter", 0.0, 0.5);
+        check(settings()->getBool("PressureScatter") && qAbs(settings()->getDouble("ScatterValue") - 0.75) < 0.1,
+              QString("scatter follows the finger: %1").arg(settings()->getDouble("ScatterValue")));
+
+        // Light and firm strokes on the pad differ in width, and the picture stays as it was
+        KisPaintOpPresetSP preset = viewManager()->canvasResourceProvider()->currentPreset();
+        settings()->setPaintOpSize(30);
+        settings()->setProperty("PressureScatter", false);
+        wait(300);
+        const QImage before = picture();
+        QWidget *pad = nullptr;
+        for (QWidget *widget : viewManager()->mainWindow()->findChildren<QWidget *>()) {
+            if (widget->inherits("KisScratchPad") && widget->isVisible()) pad = widget;
+        }
+        check(pad, "the test pad is there");
+        if (!pad) return;
+        auto padStroke = [&](qreal y, qreal pressure) {
+            for (int i = 0; i <= 40; i++) {
+                const QPointF pos(20 + i * (pad->width() - 40) / 40.0, y * pad->height());
+                QTabletEvent event(i == 0 ? QEvent::TabletPress : i == 40 ? QEvent::TabletRelease : QEvent::TabletMove, pos,
+                                   pos + pad->mapToGlobal(QPoint()), QTabletEvent::Stylus, QTabletEvent::Pen, pressure, 0, 0, 0, 0, 0,
+                                   Qt::NoModifier, 1, Qt::LeftButton, i == 40 ? Qt::NoButton : Qt::LeftButton);
+                QApplication::sendEvent(pad, &event);
+                wait(9);
+            }
+            wait(400);
+        };
+        padStroke(0.3, 0.1);
+        padStroke(0.7, 1.0);
+        const QImage tried = pad->grab().toImage();
+        auto width = [&](qreal y) {
+            int dark = 0;
+            for (int row = int((y - 0.2) * tried.height()); row < int((y + 0.2) * tried.height()); row++) {
+                dark += qGray(tried.pixel(tried.width() / 2, row)) < 128;
+            }
+            return dark;
+        };
+        check(width(0.3) > 0 && width(0.7) > 1.4 * width(0.3), QString("light stroke %1, firm stroke %2").arg(width(0.3)).arg(width(0.7)));
+        check(picture() == before, "trying a brush leaves the picture alone");
+        screen("editor-tried");
+
+        bridge->property("brush").value<QObject *>()->setProperty("smoothing", 3);
+        wait(300);
+        check(bridge->property("brush").value<QObject *>()->property("smoothing").toInt() == 3, "stabilizer is on");
+        bridge->property("brush").value<QObject *>()->setProperty("smoothingAmount", 0.5);
+        const int distance = bridge->property("brush").value<QObject *>()->property("smoothingDistance").toInt();
+        check(distance > 30 && distance < 50, QString("steadiness %1").arg(distance));
+        bridge->property("brush").value<QObject *>()->setProperty("smoothing", 1);
+
+        QMetaObject::invokeMethod(rows, "saveAs", Q_ARG(QString, "My test brush"));
+        wait(500);
+        check(!KisResourceModel(ResourceType::PaintOpPresets).resourcesForName("My test brush").isEmpty()
+                  && bridge->property("presetName").toString() == "My test brush", "saved as a new brush and in use");
+        QMetaObject::invokeMethod(bridge, "closePanel");
+        wait(300);
+        check(!pad->isVisible(), "the pad goes with the panel");
+        QMetaObject::invokeMethod(bridge, "togglePanel", Q_ARG(QString, "settings"));
+        screen("editor-settings");
+        QMetaObject::invokeMethod(bridge, "closePanel");
+    }
+
+    /// The round trip with the learning app, in a folder of the test's own
+    void testExchange()
+    {
+        const QString root = m_out + "/exchange";
+        QDir(root).removeRecursively();
+        auto write = [&](const QString &path, const QByteArray &data) {
+            QFileInfo(root + '/' + path).dir().mkpath(".");
+            QFile file(root + '/' + path);
+            file.open(QIODevice::WriteOnly);
+            file.write(data);
+        };
+        QImage reference(300, 200, QImage::Format_RGB32);
+        reference.fill(QColor(200, 60, 40));
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        reference.save(&buffer, "PNG");
+        write("in/still-life/assignment.json", R"({"title": "Still life", "width": 640, "height": 480, "references": ["cup.png", "../../secret.png"]})");
+        write("in/still-life/brief.md", "Three objects, one light.\nThirty minutes.");
+        write("in/still-life/cup.png", png);
+        write("in/traced/template.png", png);
+        write("in/Loose study.txt", "Only a note");
+        write("in/broken/assignment.json", "{ not json");
+        qputenv("KRITA_STUDIO_EXCHANGE", root.toUtf8());
+
+        QAbstractItemModel *list = viewManager()->findChild<QAbstractItemModel *>("KisStudioAssignments");
+        check(list, "the exchange is there");
+        if (!list) return;
+        QMetaObject::invokeMethod(list, "refresh");
+        auto text = [&](int row, const char *role) { return list->index(row, 0).data(list->roleNames().key(role)).toString(); };
+        auto rowOf = [&](const QString &title) {
+            for (int i = 0; i < list->rowCount(); i++) {
+                if (text(i, "title") == title) return i;
+            }
+            return -1;
+        };
+        check(list->rowCount() == 4, QString("%1 assignments").arg(list->rowCount()));
+        const int still = rowOf("Still life");
+        check(still >= 0 && text(still, "status") == "New" && text(still, "brief").startsWith("Three objects"), "title, brief and state are read");
+        check(rowOf("Loose study") >= 0, "a loose file is an assignment too");
+
+        QMetaObject::invokeMethod(list, "open", Q_ARG(int, still));
+        wait(1500);
+        check(image() && image()->bounds().size() == QSize(640, 480), "a new picture in the size asked for");
+        check(list->property("hasCurrent").toBool() && list->property("currentTitle").toString() == "Still life", "it knows its assignment");
+        check(QFile::exists(root + "/work/still-life.kra"), "it has its own file");
+        check(viewManager()->document()->referenceImagesLayer() && viewManager()->document()->referenceImagesLayer()->referenceImages().size() == 1,
+              "the reference is beside it, and nothing from outside the folder");
+        check(text(rowOf("Still life"), "status") == "Started", "it counts as started");
+        screenshot("exchange.png");
+
+        canvas()->canvasController()->setZoom(KoZoomMode::ZOOM_CONSTANT, 1.0);
+        pen(QEvent::TabletMove, QPointF(5, 5), 0, Qt::NoButton);
+        usePreset("b) Basic-1", 20);
+        stroke(along({{60, 60}, {500, 400}}), [](qreal) { return 0.8; });
+        QMetaObject::invokeMethod(list, "saveStage");
+        KisStudioPaper sheet = paper("laid");
+        sheet.shadow = 0.8;
+        sheet.includeInExport = true;
+        KisStudioPaper::setForImage(image(), sheet);
+        QMetaObject::invokeMethod(list, "handIn");
+        QMetaObject::invokeMethod(list, "handIn");
+        viewManager()->document()->waitForSavingToComplete();
+        const QImage stage(root + "/out/still-life/stage-01.png"), first(root + "/out/still-life/final-01.png"), second(root + "/out/still-life/final-02.png");
+        check(stage.size() == QSize(640, 480) && first.size() == stage.size() && !second.isNull(), "stage and finished pictures are handed in");
+        const qreal shown = grip(first, sheet, QRect(300, 0, 340, 200));
+        check(shown < -0.3, QString("the paper shows when it is meant to: %1").arg(shown, 0, 'f', 2));
+        check(image()->root()->childCount() == 2, "the picture itself gets no paper layer");
+        check(qGray(first.pixel(280, 230)) < 150 && qGray(stage.pixel(600, 40)) > 240, "with what was painted");
+        QFile result(root + "/out/still-life/result.json");
+        result.open(QIODevice::ReadOnly);
+        const QByteArray json = result.readAll();
+        check(json.count("\"file\"") == 3 && json.contains("\"still-life\""), "result.json lists them");
+        check(text(rowOf("Still life"), "status") == "Handed in", "it counts as handed in");
+
+        KisDocument *loaded = KisPart::instance()->createDocument();
+        loaded->setFileBatchMode(true);
+        check(loaded->openPath(root + "/work/still-life.kra") && loaded->image()->annotation("krita_studio_assignment"),
+              "the saved picture remembers its assignment");
+        delete loaded;
+
+        for (QQuickWidget *widget : viewManager()->mainWindow()->findChildren<QQuickWidget *>()) {
+            // Only in the touch interface: the panel, for looking at
+            QObject *bridge = widget->rootContext()->contextProperty("studio").value<QObject *>();
+            if (!bridge) continue;
+            QMetaObject::invokeMethod(bridge, "togglePanel", Q_ARG(QString, "features"));
+            wait(1500);
+            QGuiApplication::primaryScreen()->grabWindow(0).save(m_out + "/exchange-panel.png");
+            QMetaObject::invokeMethod(bridge, "closePanel");
+            break;
+        }
+
+        QMetaObject::invokeMethod(list, "open", Q_ARG(int, rowOf("traced")));
+        wait(1200);
+        check(image()->bounds().size() == QSize(300, 200) && picture().pixelColor(150, 100) == QColor(200, 60, 40), "a template is what you start from");
+        QFile original(root + "/in/traced/template.png");
+        original.open(QIODevice::ReadOnly);
+        check(original.readAll() == png, "and stays as it was");
+        QMetaObject::invokeMethod(list, "open", Q_ARG(int, rowOf("Still life")));
+        wait(800);
+        check(image()->bounds().size() == QSize(640, 480), "an open assignment comes back to the front");
+        QMetaObject::invokeMethod(list, "open", Q_ARG(int, rowOf("broken")));
+        wait(800);
+        check(image()->bounds().size() == QSize(3200, 2000), "damaged settings do no harm");
+    }
+
     /// The same strokes on every paper, for looking at
     void paperSheet()
     {
@@ -600,6 +858,22 @@ private:
         exportPng("with.png");
         const qreal g = grip(QImage(m_out + "/with.png"), p, QRect(0, 0, 400, 300));
         check(g < -0.3, QString("paper shows in exports when asked: valleys are darker -> %1").arg(g, 0, 'f', 2));
+
+        KisAnimationRenderingOptions frames;
+        frames.directory = m_out;
+        frames.basename = "frame";
+        frames.frameMimeType = "image/png";
+        frames.firstFrame = 0;
+        frames.lastFrame = 1;
+        frames.width = 400;
+        frames.height = 300;
+        frames.shouldEncodeVideo = false;
+        frames.frameExportConfig = new KisPropertiesConfiguration();
+        check(KisAnimationRender::render(document, viewManager(), frames), "export frames");
+        const QImage frame(m_out + "/frame0000.png");
+        const qreal inFrame = frame.isNull() ? 0 : grip(frame, p, QRect(0, 0, 400, 300));
+        check(inFrame < -0.3, QString("and in the frames of an animation -> %1").arg(inFrame, 0, 'f', 2));
+
         check(document->exportDocumentSync(m_out + "/paper.kra", "application/x-krita"), "save kra");
 
         KisDocument *loaded = KisPart::instance()->createDocument();
@@ -1022,6 +1296,8 @@ const QImage lineImage = picture();
             return summary;
         };
         check(import({"Test Set.brushset", "single.brush"}).contains("Added 4 brushes"), "brushes are imported");
+        check(import({"dual.brush"}).contains("Added 1 brush."), "a dual brush is one brush");
+        check(import({"shared.brushset"}).contains("Added 2 brushes"), "a shared set gives its brushes, not itself");
         const QStringList damaged = folder.entryList({"damaged-*", "notzip*"});
         import(damaged);
         check(true, QString("%1 damaged files do no harm").arg(damaged.size()));
@@ -1044,6 +1320,41 @@ const QImage lineImage = picture();
             y += 145;
         }
         picture().save(m_out + "/brushes-imported.png");
+
+        auto settings = [](const QString &name) {
+            const QVector<KoResourceSP> found = KisResourceModel(ResourceType::PaintOpPresets).resourcesForName(name);
+            return found.isEmpty() ? KisPaintOpPresetSP() : found.first().dynamicCast<KisPaintOpPreset>();
+        };
+        if (KisPaintOpPresetSP leaf = settings("Leaf Trail")) {
+            const QString tip = leaf->settings()->getString("brush_definition");
+            check(tip.contains("spacing=\"0.7\""), "spacing is what Procreate shows: " + tip);
+            check(tip.contains("angle=\"1.5708\""), "the tip's angle is a quarter turn");
+            const qreal size = leaf->settings()->paintOpSize();
+            check(qAbs(size - 530 * (0.002 + 0.118 * 0.6)) < 1.5, QString("size: %1 px").arg(size, 0, 'f', 1));
+        }
+        KisPaintOpPresetSP twin = settings("Twin");
+        check(twin && twin->settings()->hasMaskingSettings(), "a dual brush has its second tip");
+        if (twin) {
+            newDocument(900, 320);
+            auto ink = [this](const QRect &area) {
+                qreal sum = 0;
+                const QImage img = picture();
+                for (int y = area.top(); y <= area.bottom(); y++) {
+                    for (int x = area.left(); x <= area.right(); x++) sum += 255 - qGray(img.pixel(x, y));
+                }
+                return sum;
+            };
+            viewManager()->canvasResourceProvider()->setPaintOpPreset(twin);
+            wait(200);
+            stroke(along({{60, 240}, {840, 240}}), [](qreal) { return 0.8; });
+            viewManager()->canvasResourceProvider()->currentPreset()->settings()->setProperty("MaskingBrush/Enabled", false);
+            wait(200);
+            stroke(along({{60, 80}, {840, 80}}), [](qreal) { return 0.8; });
+            picture().save(m_out + "/brush-dual.png");
+            const qreal one = ink(QRect(0, 0, 900, 160)), both = ink(QRect(0, 160, 900, 160));
+            check(both > 0.02 * one && both < 0.8 * one,
+                  QString("the second tip shapes the first: %1% of the ink").arg(100 * both / one, 0, 'f', 0));
+        }
     }
 
 private:

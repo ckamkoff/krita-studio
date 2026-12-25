@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Krita Studio <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 18:40:00 +0000
+Subject: [PATCH] Start window: only the loading picture
+
+It switched to the support options by itself now and then and waited to be closed.
+---
+ packaging/android/apk/src/org/krita/android/DonationDialog.java | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/packaging/android/apk/src/org/krita/android/DonationDialog.java b/packaging/android/apk/src/org/krita/android/DonationDialog.java
+index 9851be8..075316a 100644
+--- a/packaging/android/apk/src/org/krita/android/DonationDialog.java
++++ b/packaging/android/apk/src/org/krita/android/DonationDialog.java
+@@ -161,6 +161,12 @@ public class DonationDialog {
+     }
+ 
+     private boolean checkAutoShowProducts() {
++        // Krita Studio: the start window is only the loading picture and closes by itself. The
++        // ways to support Krita stay on the welcome page and in the menus.
++        if (mSplash) {
++            return false;
++        }
++
+         if (mPage != PAGE_SPLASH) {
+             Log.d(TAG, "checkAutoShowProducts: not on splash screen");
+             return false;
+@@ -270,7 +276,7 @@ public class DonationDialog {
+         // the splash screen, it may show or hide some elements
+         // depending on if the application is still starting up or not.
+         Button headerButton = getHeaderButton();
+-        boolean showHeaderButton = mPage == PAGE_SPLASH && mProductDetails != null
++        boolean showHeaderButton = !mSplash && mPage == PAGE_SPLASH && mProductDetails != null
+                 && !mAnyProductsOwned && !mFirstStartup;
+         headerButton.setEnabled(showHeaderButton);
+         setViewGone(headerButton, !showHeaderButton);
+-- 
+2.43.0
+

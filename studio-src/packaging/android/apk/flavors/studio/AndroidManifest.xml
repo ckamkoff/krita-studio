@@ -5,7 +5,7 @@
   STUDIO_APPLICATION_ID is set).
 
   - Renames the app so it is distinguishable from stock Krita in the launcher.
-  - Reuses Krita's "Next" launcher icon until we have our own.
+  - Has its own launcher icon, drawn by scripts/make-icon.py.
   - <profileable shell="true"> lets Perfetto/simpleperf profile this release
     build over adb (needed for the M0 baseline). It does not make the app
     debuggable and has no runtime cost.
@@ -21,9 +21,15 @@
     <application
             tools:replace="android:label, android:icon, android:roundIcon"
             android:label="Krita Studio"
-            android:icon="@mipmap/ic_launcher_next"
-            android:roundIcon="@mipmap/ic_launcher_next_round">
+            android:icon="@mipmap/ic_launcher_studio"
+            android:roundIcon="@mipmap/ic_launcher_studio_round">
         <profileable android:shell="true" />
+        <!-- Lets an app picked in the share sheet read the shared picture -->
+        <provider
+            android:name="org.krita.android.StudioShareProvider"
+            android:authorities="${applicationId}.studioshare"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <activity
             android:name="org.krita.android.MainActivity"
             tools:replace="android:label"

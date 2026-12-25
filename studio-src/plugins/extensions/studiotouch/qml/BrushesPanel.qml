@@ -22,7 +22,7 @@ Item {
         anchors { right: parent.right; top: parent.top }
         height: 44
         text: "Edit brush"
-        onClicked: { studio.closePanel(); studio.trigger("show_brush_editor"); }
+        onClicked: studio.panel = "brush"
     }
 
     ListView {

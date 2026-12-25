@@ -9,7 +9,7 @@ Pill {
     readonly property var files: ({
         brushes: "BrushesPanel.qml", layers: "LayersPanel.qml", color: "ColorPanel.qml",
         tools: "ToolsPanel.qml", commands: "CommandsPanel.qml", features: "FeaturesPanel.qml",
-        settings: "SettingsPanel.qml"
+        settings: "SettingsPanel.qml", brush: "BrushEditPanel.qml"
     })
     implicitWidth: (loader.item ? loader.item.implicitWidth : 340) + 2 * Theme.pad
     implicitHeight: (loader.item ? loader.item.implicitHeight : 200) + 2 * Theme.pad

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by scripts/make-icon.py -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+  <group android:scaleX="0.78" android:scaleY="0.78" android:translateX="6.8" android:translateY="14.8">
+  <path android:pathData="M31,72 C37,56 46,54 51,62 C56,70 63,71 67,58" android:strokeWidth="10.5" android:strokeLineCap="round">
+    <aapt:attr name="android:strokeColor">
+      <gradient android:type="linear" android:startX="31" android:startY="72" android:endX="67" android:endY="58">
+        <item android:offset="0" android:color="#2EC4B6"/>
+        <item android:offset="0.5" android:color="#FFB238"/>
+        <item android:offset="1" android:color="#FF5E5B"/>
+      </gradient>
+    </aapt:attr>
+  </path>
+  <path android:pathData="M70.6,49.6 L83.4,27.4 C84.6,25.3 87.2,24.6 89.3,25.8 C91.4,27 92.1,29.6 90.9,31.7 L78.1,53.9 Z" android:fillColor="#F4F1EA"/>
+  <path android:pathData="M70.6,49.6 L78.1,53.9 L68.4,62.6 C67.6,63.3 66.4,62.6 66.6,61.5 Z" android:fillColor="#C9CEDB"/>
+  <path android:pathData="M67.8,56.9 L71.9,59.4 L68.4,62.6 C67.6,63.3 66.4,62.6 66.6,61.5 Z" android:fillColor="#1B2030"/>
+  </group>
+</vector>

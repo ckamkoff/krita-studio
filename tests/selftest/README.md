@@ -20,6 +20,10 @@ in the same build, and a screen as large as the tablet's:
       KRITA_STUDIO_SELFTEST_ONLY=touch KRITA_STUDIO_SELFTEST_BRUSHES=<folder of make_brushes.py> \
       xvfb-run -s "-screen 0 2960x1848x24" krita --nosplash
 
+The test `editor` (brush panel and its test pad) runs the same way. `exchange`
+runs with the others and makes its own assignments; with `STUDIO_TOUCH=1` it
+also saves a picture of the panel.
+
 The test `tools` checks the drawing tools made by `drawing-tools/make_tools.py`:
 every group is there, every tool paints, paint markers cover, alcohol markers
 build up only where strokes cross, and pencils follow the paper and the tilt.

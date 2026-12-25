@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Krita Studio <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 18:40:00 +0000
+Subject: [PATCH] Only the pen paints by default
+
+A resting hand could paint until the pen was first used after a start.
+---
+ libs/ui/kis_config.cc | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/libs/ui/kis_config.cc b/libs/ui/kis_config.cc
+index c233b65..a4b1771 100644
+--- a/libs/ui/kis_config.cc
++++ b/libs/ui/kis_config.cc
+@@ -140,10 +140,12 @@ void KisConfig::logImportantSettings() const
+ 
+ KisConfig::TouchPainting KisConfig::touchPainting(bool defaultValue) const
+ {
++    // Krita Studio: a tablet with a pen, so a resting hand never paints. Krita's own default lets
++    // fingers paint until the pen has been used once since the start.
+     if (defaultValue) {
+-        return TOUCH_PAINTING_AUTO;
++        return TOUCH_PAINTING_DISABLED;
+     } else {
+-        int value = m_cfg.readEntry("touchPainting", int(TOUCH_PAINTING_AUTO));
++        int value = m_cfg.readEntry("touchPainting", int(TOUCH_PAINTING_DISABLED));
+         return TouchPainting(value);
+     }
+ }
+-- 
+2.43.0
+
