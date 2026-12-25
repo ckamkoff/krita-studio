@@ -50,15 +50,20 @@ adb push "$HERE/studio_smoke" "$HERE/studio_smoke.desktop" "$F/share/krita/pykri
 X="/data/media/0/Android/data/$PKG/files"; RC="$X/settings/kritarc"
 adb shell "ls -la $X/settings" || true
 adb pull "$RC" "$T/kritarc" 2>/dev/null || : > "$T/kritarc"
-echo "== plugins a fresh install switches on"; sed -n '/^\[python\]/,/^\[/p' "$T/kritarc" | grep '^enable' || echo "none"
-adb shell "find $F $X -name kritarc"
 mods="$(adb shell "cat $F/share/krita/pykrita/*.desktop" | tr -d '\r' | sed -n 's/^X-KDE-Library=//p' | sort -u)"
+# These must be on in a fresh install (Krita's kritarc and hooks/21-plugin-pack.sh).
+# Nothing is written for them, so their tests also prove that they are.
+defaults="colorspace comics_project_management_tools documenttools exportlayers filtermanager
+  lastdocumentsdocker mutator quick_settings_docker scripter tenbrushes tenscripts plugin_importer
+  workflow_buttons batch_exporter $(python3 -c 'import json,sys; print(*[p["module"] for p in json.load(open(sys.argv[1]))["plugins"]])' "$ROOT/python/plugins.json")"
+for m in $defaults; do mods="$(grep -vx "$m" <<<"$mods")"; done
+echo "switched on by the test:" $mods
 python3 - "$T/kritarc" $mods <<'P'
 import sys
 p, mods = sys.argv[1], sys.argv[2:]
 lines = open(p).read().splitlines()
 if "[python]" not in lines: lines += ["", "[python]"]
-lines = [l for l in lines if not (l.startswith("enable_") and l.split("=")[0][7:] in mods)]
+lines = [l for l in lines if not l.startswith("enable_")]
 i = lines.index("[python]") + 1
 lines[i:i] = ["enable_%s=true" % m for m in mods]
 # No question about the interface size at every start; it would cover the tests.
