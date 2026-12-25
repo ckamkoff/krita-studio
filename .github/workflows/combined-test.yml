@@ -15,7 +15,7 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "51776784756"   # the "Android arm64" run whose APK to test
+  RUN_ID: "51779829814"   # the "Android arm64" run whose APK to test
   ANDROID_SERIAL: localhost:5555
 
 jobs:
@@ -77,21 +77,33 @@ jobs:
           sleep 10; shot 03-new-image
           adb shell input tap 1382 1982     # "Create"
           sleep 20; shot 04-canvas
-          for y in 900 1050 1200 1350 1500 1650; do
-            adb shell input stylus swipe 600 $y 1200 $((y + 60)) 700
-          done
-          sleep 5; shot 05-painted
-          adb shell input keycombination 113 54   # Ctrl+Z
-          sleep 3; shot 06-undone
+          stroke() { adb shell input stylus swipe 600 "$1" 1200 "$(($1 + 60))" 700; }
+          stroke 900; sleep 3; shot 05-first-stroke
+          stroke 1050; stroke 1200; sleep 3; shot 06-more-strokes
+          adb shell input tap 1672 80       # layers
+          sleep 3; shot 07-layers
+          adb shell input tap 1768 80       # color
+          sleep 3; shot 08-color
+          adb shell input tap 1500 300      # a red in the color square
+          sleep 1
+          adb shell input tap 1768 80
+          sleep 2; stroke 1500; sleep 3; shot 09-color-stroke
           adb shell settings put system accelerometer_rotation 0
           adb shell settings put system user_rotation 1
-          sleep 10; shot 07-landscape
+          sleep 10; shot 10-landscape
+          adb shell input keycombination 113 59 39   # Ctrl+Shift+K: desktop interface
+          sleep 6; shot 11-desktop
+          adb shell input keycombination 113 59 39
+          sleep 6; shot 12-touch-again
+          adb shell am force-stop krita.studio
+          adb shell am start -W -n "krita.studio/$activity"
+          sleep 45; shot 13-second-start
+          adb shell input keycombination 113 42
+          sleep 8; shot 14-new-image
+          adb shell input keyevent 66       # Enter: "Create"
+          sleep 15; shot 15-second-canvas
           adb shell input stylus swipe 1200 700 1900 1000 700
-          sleep 3; shot 08-landscape-painted
-          adb shell settings put system user_rotation 0
-          sleep 8; shot 09-portrait
-          adb shell input keycombination 113 59 39   # Ctrl+Shift+K: other interface
-          sleep 6; shot 10-switched
+          sleep 3; shot 16-second-first-stroke
 
       - name: Result
         if: always()
