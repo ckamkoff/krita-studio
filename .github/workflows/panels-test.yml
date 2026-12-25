@@ -111,17 +111,24 @@ jobs:
           stroke 400 700 700 700; stroke 400 800 700 800; stroke 400 900 700 900
           tap 1672 80; for i in 1 2 3 4; do adb shell input swipe 1400 1500 1400 700 800; sleep 1; done
           tap 1420 1575 6; shot 17-timelapse-export     # "Export Timelapse"
-          tap 1335 1845 40; shot 18-timelapse-done
+          tap 1335 1845 25; shot 18-timelapse-done
+          tap 918 1607                               # "OK" if the encoder refused
           adb shell input keyevent 111; sleep 3
           tap 1672 80; shot 19-closed
           tap 1173 80; tap 1370 290 4; shot 09-strip
           tap 93 2741; stroke 500 1100 700 1200      # "New" and a drawing in it
           tap 93 2741; stroke 500 1000 700 1000
           tap 903 2741; shot 10-strip-export
-          tap 136 2880 8; shot 11-export-dialog      # MP4
-          tap 1164 1903 6; shot 11b-exporting; sleep 40; shot 11c-after-export
-          tap 903 2741; tap 300 2880 8; tap 1164 1903 40; shot 11d-after-gif
-          tap 903 2741; tap 520 2880 8; tap 1164 1903 20; shot 11e-after-frames
+          tap 300 2880 8; shot 11-gif-dialog
+          tap 1164 1903 30; shot 11b-after-gif
+          tap 924 1589                               # "OK" if it was refused
+          tap 903 2741; tap 520 2880 8; shot 11c-frames-dialog
+          tap 1164 1903 20; shot 11d-after-frames
+          tap 903 2741; tap 136 2880 8; shot 11e-mp4-dialog
+          tap 1164 1903 25; shot 11f-after-mp4
+          # does this Android encode anything at all? Its own screen recorder:
+          adb shell screenrecord --time-limit 2 --size 640x1024 /sdcard/own.mp4 || true
+          adb shell ls -l /sdcard/own.mp4 /dev/dma_heap || true
           adb shell 'ls -lR "/sdcard/Krita Studio/exports"'
 
       - name: Result
@@ -136,6 +143,7 @@ jobs:
           adb shell 'ls -R "/sdcard/Krita Studio"' || true
           adb shell 'ls -l "/sdcard/Krita Studio/exports"' || true
           grep -iE "encoder|muxer|MediaCodec" out/logcat.txt | grep -i "krita\| E " | tail -20 || true
+          grep -B25 -m1 "reported err" out/logcat.txt | cut -c1-200 || true
           # small copies of the pictures, readable from the log
           for f in out/*.png; do
             case "$f" in
