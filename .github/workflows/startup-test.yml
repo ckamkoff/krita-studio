@@ -24,8 +24,8 @@ jobs:
       matrix:
         # run_id: the "Android arm64" run whose APK to test
         include:
-          - {name: tuned, run_id: "51778664803"}
-          - {name: trials, run_id: "51778664803"}   # pen trials switched on
+          - {name: tuned, run_id: "51786468620"}
+          - {name: trials, run_id: "51786468620"}   # pen trials switched on
           - {name: stock, run_id: "48457902100"}    # plain Krita 5.3.5
     env:
       RUN_ID: ${{ matrix.run_id }}
@@ -107,6 +107,22 @@ jobs:
           sleep 5; shot 5-painted
           adb shell input keycombination 113 54   # Ctrl+Z
           sleep 3; shot 6-undone
+          # Pretend the tablet is hot: a new stroke must show at once, and its
+          # layer thumbnail only after a 10 second pause.
+          if [ "${{ matrix.name }}" != stock ]; then
+            adb shell cmd thermalservice override-status 3
+            sleep 20
+            adb shell input stylus swipe 600 2100 1200 2160 700
+            sleep 4; shot 6a-hot-after-4s
+            sleep 12; shot 6b-hot-after-16s
+            adb shell cmd thermalservice reset
+          fi
+          # The text panel, loaded late
+          adb shell input tap 776 20; sleep 2   # Settings menu
+          adb shell input tap 813 625           # Dockers
+          sleep 3; shot 6c-panel-menu
+          adb shell input keyevent 111; adb shell input keyevent 111; adb shell input keyevent 111
+          sleep 2
           adb shell input tap 776 20        # Settings menu
           sleep 3; shot 7-settings-menu
           adb shell input tap 865 69        # Configure Krita
