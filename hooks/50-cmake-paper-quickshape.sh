@@ -27,6 +27,7 @@ if ! grep -q 'studio/KisStudioPaper.cpp' "$UI"; then
     studio/KisStudioNotifier.cpp\
     studio/KisStudioPaper.cpp\
     studio/KisStudioPaperDecoration.cpp\
+    studio/KisStudioPaperLibrary.cpp\
     studio/KisStudioQuickShape.cpp\
     studio/KisStudioShapeRecognizer.cpp' "$UI"
 fi

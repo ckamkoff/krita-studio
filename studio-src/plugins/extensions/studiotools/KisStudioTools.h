@@ -11,6 +11,7 @@
 #include <KisActionPlugin.h>
 
 class KisStudioColorDrop;
+class KisStudioPaperPanel;
 
 /// Actions of paper and QuickShape, and dragging colours from the toolbar
 class KisStudioTools : public KisActionPlugin
@@ -29,6 +30,7 @@ private:
     KisAction *m_straightRuler;
     KisAction *m_paperEnabled;
     KisStudioColorDrop *m_colorDrop;
+    KisStudioPaperPanel *m_paperPanel;
 };
 
 #endif // KISSTUDIOTOOLS_H

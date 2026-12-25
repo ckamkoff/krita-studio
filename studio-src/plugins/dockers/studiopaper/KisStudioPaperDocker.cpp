@@ -36,20 +36,6 @@ namespace
 const QSize iconSize(88, 88);
 const int touchHeight = 34;
 
-/// The paper as it looks in raking light, 1:1
-QIcon paperIcon(const QByteArray &data)
-{
-    KisStudioPaper paper;
-    paper.imageData = data;
-    paper.shadow = 1.0;
-    paper.highlight = 1.0;
-    const QImage tile = paper.visibleTile();
-    QPixmap icon(iconSize);
-    icon.fill(QColor(206, 201, 190));
-    if (!tile.isNull()) QPainter(&icon).drawImage(0, 0, tile);
-    return QIcon(icon);
-}
-
 QIcon noPaperIcon()
 {
     QPixmap icon(iconSize);
@@ -178,6 +164,8 @@ KisStudioPaperDocker::KisStudioPaperDocker()
 
     connect(KisStudioNotifier::instance(), &KisStudioNotifier::sigPaperChanged, this,
             &KisStudioPaperDocker::slotPaperChanged);
+    connect(KisStudioNotifier::instance(), &KisStudioNotifier::sigPaperLibraryChanged, this,
+            &KisStudioPaperDocker::slotLibraryChanged);
     connect(KisStudioNotifier::instance(), &KisStudioNotifier::sigQuickShapeConfigChanged, this,
             &KisStudioPaperDocker::slotQuickShapeConfigChanged);
 
@@ -221,7 +209,7 @@ void KisStudioPaperDocker::reloadLibrary()
     m_library->clear();
     new QListWidgetItem(noPaperIcon(), i18n("No paper"), m_library);
     for (const KisStudioPaperLibrary::Entry &entry : m_entries) {
-        new QListWidgetItem(paperIcon(KisStudioPaperLibrary::load(entry)), entry.name, m_library);
+        new QListWidgetItem(QIcon(QPixmap::fromImage(KisStudioPaperLibrary::sample(entry, iconSize.width()))), entry.name, m_library);
     }
     updateControls();
 }
@@ -234,17 +222,7 @@ void KisStudioPaperDocker::slotPaperPicked(QListWidgetItem *item)
         KisStudioPaper::setForImage(image(), KisStudioPaper());
         return;
     }
-
-    // Keep the settings when changing from one paper to another
-    KisStudioPaper paper = KisStudioPaper::forImage(image());
-    if (!paper.isValid()) {
-        paper.shadow = 0.35;
-        paper.highlight = 0.25;
-    }
-    paper.name = m_entries[index].name;
-    paper.imageData = KisStudioPaperLibrary::load(m_entries[index]);
-    paper.enabled = true;
-    KisStudioPaper::setForImage(image(), paper);
+    KisStudioPaperLibrary::use(image(), m_entries[index]);
 }
 
 void KisStudioPaperDocker::slotApplySettings()
@@ -288,17 +266,7 @@ void KisStudioPaperDocker::slotImport()
 
 QString KisStudioPaperDocker::importFile(const QString &source)
 {
-    QString error;
-    const QString added = KisStudioPaperLibrary::import(source, &error);
-    if (added.isEmpty()) return error;
-
-    reloadLibrary();
-    for (int i = 0; i < m_entries.size(); i++) {
-        if (m_entries[i].isImported && QFileInfo(m_entries[i].fileName) == QFileInfo(added)) {
-            slotPaperPicked(m_library->item(i + 1));
-        }
-    }
-    return QString();
+    return KisStudioPaperLibrary::importAndUse(image(), source);
 }
 
 void KisStudioPaperDocker::slotRemove()
@@ -308,7 +276,12 @@ void KisStudioPaperDocker::slotRemove()
     const auto answer = QMessageBox::question(
         this, i18nc("@title:window", "Delete Paper"),
         i18n("Delete \"%1\" from the library? Pictures that use it keep their copy.", m_entries[index].name));
-    if (answer == QMessageBox::Yes && KisStudioPaperLibrary::remove(m_entries[index])) reloadLibrary();
+    if (answer == QMessageBox::Yes) KisStudioPaperLibrary::remove(m_entries[index]);
+}
+
+void KisStudioPaperDocker::slotLibraryChanged()
+{
+    if (m_libraryLoaded) reloadLibrary();
 }
 
 void KisStudioPaperDocker::slotPaperChanged(KisImageSP changed)

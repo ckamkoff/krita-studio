@@ -6,6 +6,7 @@
 #include "KisStudioTools.h"
 
 #include <QTimer>
+#include <QUrl>
 #include <QWidgetAction>
 
 #include <kactioncollection.h>
@@ -24,6 +25,8 @@
 #include <studio/KisStudioPaperDecoration.h>
 #include <studio/KisStudioQuickShape.h>
 
+#include "KisStudioTouchPanels.h"
+
 K_PLUGIN_FACTORY_WITH_JSON(KisStudioToolsFactory, "kritastudiotools.json", registerPlugin<KisStudioTools>();)
 
 KisStudioTools::KisStudioTools(QObject *parent, const QVariantList &)
@@ -32,14 +35,20 @@ KisStudioTools::KisStudioTools(QObject *parent, const QVariantList &)
     , m_straightRuler(createAction("studio_straight_ruler"))
     , m_paperEnabled(createAction("studio_paper_enabled"))
     , m_colorDrop(new KisStudioColorDrop(viewManager(), this))
+    , m_paperPanel(new KisStudioPaperPanel(viewManager(), this))
 {
     for (KisAction *action : {m_quickShape, m_straightRuler, m_paperEnabled}) {
         action->setCheckable(true);
     }
 
-    // Shown under these headings in the Studio panel of the touch interface
+    // Shown under these headings in the Studio panel of the touch interface,
+    // the first two with panels of their own instead of a switch
     m_paperEnabled->setProperty("studioTouchSection", i18n("Paper"));
+    m_paperEnabled->setProperty("studioTouchPanel", QUrl("qrc:/studiotools/qml/PaperPanel.qml"));
+    m_paperEnabled->setProperty("studioTouchObject", QVariant::fromValue<QObject *>(m_paperPanel));
     m_quickShape->setProperty("studioTouchSection", i18n("Shapes"));
+    m_quickShape->setProperty("studioTouchPanel", QUrl("qrc:/studiotools/qml/ShapePanel.qml"));
+    m_quickShape->setProperty("studioTouchObject", QVariant::fromValue<QObject *>(new KisStudioShapePanel(this)));
     m_quickShape->setProperty("studioTouchOrder", 1);
     m_straightRuler->setProperty("studioTouchSection", i18n("Shapes"));
     m_straightRuler->setProperty("studioTouchOrder", 2);
@@ -101,6 +110,7 @@ void KisStudioTools::slotViewChanged()
     if (viewManager()) {
         KisStudioPaperDecoration::ensureOnCanvas(viewManager()->canvasBase());
     }
+    m_paperPanel->update();
     slotUpdateActions();
 }
 

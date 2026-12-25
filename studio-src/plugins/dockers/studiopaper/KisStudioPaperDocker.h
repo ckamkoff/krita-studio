@@ -15,7 +15,7 @@
 #include <kis_signal_compressor.h>
 #include <kis_types.h>
 
-#include "KisStudioPaperLibrary.h"
+#include <studio/KisStudioPaperLibrary.h>
 
 class KisDoubleSliderSpinBox;
 class KisSliderSpinBox;
@@ -43,6 +43,7 @@ protected:
     Q_INVOKABLE QString importFile(const QString &source);
 
 private Q_SLOTS:
+    void slotLibraryChanged();
     void slotPaperPicked(QListWidgetItem *item);
     void slotApplySettings();
     void slotRotate();
