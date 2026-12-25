@@ -15,6 +15,7 @@ load_kv() {
 }
 
 load_kv "$REPO_ROOT/KRITA_REF"
+load_kv "$REPO_ROOT/DEPS_REF"
 _abi_override="${STUDIO_ABI:-}"
 load_kv "$REPO_ROOT/studio.env"
 # The ABI alone may be overridden from the environment (x86_64 emulator tests).

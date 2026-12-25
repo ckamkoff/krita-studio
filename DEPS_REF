@@ -1,0 +1,7 @@
+# KDE's Android build recipes and tools, pinned to what the M0 build used.
+# Read by scripts/lib.sh. Fetched from KDE's official GitHub mirrors, because
+# invent.kde.org refuses GitHub Actions runners (HTTP 403 since Dec 2026).
+KDE_DEPS_REPO=https://github.com/KDE/krita-deps-management.git
+KDE_DEPS_COMMIT=3e9eb8a143c114aa33520421a67c8edfeef649ee
+KDE_CI_REPO=https://github.com/KDE/krita-ci-utilities.git
+KDE_CI_COMMIT=b591f0ef834d061329707e8841b97ff6a0b3c48b

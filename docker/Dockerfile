@@ -27,7 +27,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # A CMake newer than 22.04's 3.22.
 RUN python3 -m pip install --no-cache-dir "cmake>=3.28,<4"
 
-COPY KRITA_REF studio.env /opt/studio/
+COPY KRITA_REF DEPS_REF studio.env /opt/studio/
 COPY scripts/ /opt/studio/scripts/
 RUN bash /opt/studio/scripts/setup-toolchain.sh
 
