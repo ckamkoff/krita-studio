@@ -937,12 +937,24 @@ const QImage lineImage = picture();
             const QImage before = picture();
             paintWith(bar(100, 800, 350, 0.3, 1));
             settle();
-            int changed = 0;
-            const QImage after = picture();
-            for (int x = 0; x < 900; x++) {
-                for (int y = 200; y < 500; y++) changed += before.pixel(x, y) != after.pixel(x, y);
+            auto changedPixels = [&]() {
+                int changed = 0;
+                const QImage after = picture();
+                for (int x = 0; x < 900; x++) {
+                    for (int y = 200; y < 500; y++) changed += before.pixel(x, y) != after.pixel(x, y);
+                }
+                return changed;
+            };
+            const int changed = changedPixels();
+            QString what = QString("%1 paints (%2 pixels)").arg(name).arg(changed);
+            if (changed <= 1000) {
+                // Seen once on a busy machine. Still a failure, but say if the
+                // stroke was lost or only shown late.
+                wait(1000);
+                settle();
+                what += QString(", %1 a second later").arg(changedPixels());
             }
-            check(changed > 1000, QString("%1 paints (%2 pixels)").arg(name).arg(changed));
+            check(changed > 1000, what);
         }
 
         // acrylic covers: white over black, and no darker where strokes cross
