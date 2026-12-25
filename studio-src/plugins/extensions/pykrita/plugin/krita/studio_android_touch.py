@@ -97,10 +97,11 @@ def fit(dialog):
         dialog.resize(need + QSize(bar, bar))
     if dialog.width() > room.width() or dialog.height() > room.height():
         dialog.resize(dialog.size().boundedTo(room))
+    # Some plugins set a size that was enough for the smaller controls.
+    if (dialog.isVisible() or dialog.testAttribute(Qt.WA_Resized)) \
+            and dialog.layout() is not None and not dialog.property("studioScrolls"):
+        dialog.resize(dialog.size().expandedTo(need).boundedTo(room))
     if dialog.isVisible():
-        # Some plugins fix a size that was enough for the smaller controls.
-        if dialog.layout() is not None and not dialog.property("studioScrolls"):
-            dialog.resize(dialog.size().expandedTo(need).boundedTo(room))
         box = dialog.frameGeometry()
         if not space.contains(box):
             box.moveCenter(space.center())
