@@ -1,8 +1,10 @@
 # Tests for Python support, separate from the APK build (android.yml).
 #
-#   layer: build Python + PyQt5 for Android against KDE's Qt, for the tablet
-#          (arm64-v8a) and the emulator (x86_64), and run the x86_64 one on an
-#          Android 16 emulator without Krita.
+#   layer: build Python + PyQt5 for the tablet (arm64-v8a) against KDE's Qt and
+#          run it, without Krita, in an Android 16 emulator.
+#
+# The emulator is an x86_64 machine, but Google's images run arm64 code through
+# a built-in translator, so the tests use the same binaries the tablet gets.
 name: Python layer
 
 on:
@@ -22,17 +24,13 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read     # stored dependency artifacts
 
 jobs:
   layer:
     runs-on: ubuntu-22.04
     timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        abi: [x86_64, arm64-v8a]
     env:
-      STUDIO_ABI: ${{ matrix.abi }}
       STUDIO_ONLY_DEPS: '1'
       STUDIO_SRC: /mnt/src/krita
       KDECI_WORKDIR_PATH: /mnt/wd
@@ -62,18 +60,36 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /mnt/pycache
-          key: pylayer-${{ matrix.abi }}-${{ hashFiles('python/**', 'deps.d/20-python.sh') }}
+          key: pylayer-arm64-v8a-${{ hashFiles('python/**', 'deps.d/20-python.sh') }}
+      - name: KDE's prebuilt libraries (shared with android.yml)
+        run: |
+          . scripts/lib.sh
+          echo "KRITA_COMMIT=$KRITA_COMMIT" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /mnt/cache/artifacts
+          key: deps-arm64-${{ env.KRITA_COMMIT }}
+          restore-keys: deps-arm64-
+      - name: Fall back to the stored dependency copy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if compgen -G "/mnt/cache/artifacts/ext_qt-*.tar" >/dev/null; then echo "have cached dependencies"; exit 0; fi
+          id="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=kde-deps-arm64&per_page=20" \
+                --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')"
+          [ -n "$id" ] || { echo "::error::KDE's prebuilt libraries are in neither the cache nor an artifact"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/deps.zip"
+          unzip -q "$RUNNER_TEMP/deps.zip" -d /mnt/cache/artifacts
       - name: Build the Python layer
         run: |
           bash scripts/prepare-tree.sh
           bash scripts/build-apk.sh 0
       - name: Run it on an Android 16 emulator
-        if: matrix.abi == 'x86_64'
-        run: bash tests/python/run_layer_test.sh /mnt/wd/krita/_install /mnt/wd/studio-python-x86_64/out
+        run: bash tests/python/run_layer_test.sh /mnt/wd/krita/_install /mnt/wd/studio-python-arm64-v8a/out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: python-layer-${{ matrix.abi }}
+          name: python-layer-arm64-v8a
           path: |
             /mnt/pycache/*.tar.gz
             /mnt/wd/studio-python-*/*.log
