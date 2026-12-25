@@ -12,6 +12,7 @@
 class KisMainWindow;
 class QQmlEngine;
 class QQuickWidget;
+class QWidget;
 class StudioBridge;
 
 /**
@@ -55,6 +56,7 @@ private:
     StudioBridge *m_bridge;
     QQmlEngine *m_engine;
     QVector<QQuickWidget *> m_surfaces;
+    QWidget *m_colorArea {nullptr}; // owned by the window
     QTimer m_layoutTimer;
     bool m_active {false};
     QString m_lastPanel;

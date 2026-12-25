@@ -7,6 +7,7 @@
 #include "StudioImageProvider.h"
 
 #include <QEvent>
+#include <QMouseEvent>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -14,10 +15,19 @@
 #include <QQuickWidget>
 #include <QSurfaceFormat>
 
+#include <functional>
+
 #include <KisMainWindow.h>
 #include <KisSurfaceColorSpaceWrapper.h>
 #include <KisViewManager.h>
+#include <kis_canvas_resource_provider.h>
 #include <kis_debug.h>
+
+// Comes with the paper and QuickShape work; the interface also builds without.
+#if __has_include(<studio/KisStudioColorDrop.h>)
+#include <studio/KisStudioColorDrop.h>
+#define STUDIO_HAS_COLOR_DROP
+#endif
 
 namespace {
 const int MARGIN = 12;
@@ -35,6 +45,38 @@ public:
 
 protected:
     bool focusNextPrevChild(bool) override { return false; }
+};
+
+/**
+ * Lies unseen over the color button and takes its taps. A widget of its own,
+ * because ColorDrop keeps the release of a drag for itself, and QML would then
+ * believe that the button is still held down.
+ */
+class ColorButtonArea : public QWidget
+{
+public:
+    ColorButtonArea(QWidget *parent, std::function<void()> tapped)
+        : QWidget(parent)
+        , m_tapped(tapped)
+    {
+        setAttribute(Qt::WA_NoSystemBackground);
+        setFocusPolicy(Qt::NoFocus);
+        hide();
+    }
+
+protected:
+    void mousePressEvent(QMouseEvent *event) override { event->accept(); }
+    void mouseMoveEvent(QMouseEvent *event) override { event->accept(); }
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        event->accept();
+        if (event->button() == Qt::LeftButton && rect().contains(event->pos())) {
+            m_tapped();
+        }
+    }
+
+private:
+    std::function<void()> m_tapped;
 };
 }
 
@@ -71,6 +113,16 @@ StudioOverlay::StudioOverlay(KisMainWindow *window, StudioBridge *bridge)
     if (QQuickItem *radial = m_surfaces[Radial]->rootObject()) {
         connect(radial, SIGNAL(finished(QString)), this, SLOT(slotRadialFinished(QString)));
     }
+
+    m_colorArea = new ColorButtonArea(window, [bridge]() { bridge->togglePanel(QStringLiteral("color")); });
+#ifdef STUDIO_HAS_COLOR_DROP
+    KisViewManager *viewManager = window->viewManager();
+    KisStudioColorDrop *drop = new KisStudioColorDrop(viewManager, this);
+    drop->addSource(m_colorArea, [viewManager](const QPoint &, KoColor *color) {
+        *color = viewManager->canvasResourceProvider()->fgColor();
+        return true;
+    });
+#endif
 
     m_layoutTimer.setSingleShot(true);
     m_layoutTimer.setInterval(0);
@@ -202,6 +254,19 @@ void StudioOverlay::layout()
     // The rail sits under the free hand, the tools under the drawing hand.
     place(MenuBar, QRect(left ? QPoint(a.right() - menu.width() + 1, a.top()) : a.topLeft(), menu));
     place(ToolBar, QRect(left ? a.topLeft() : QPoint(a.right() - tools.width() + 1, a.top()), tools));
+
+    QQuickItem *toolRoot = m_surfaces[ToolBar]->rootObject();
+    const QQuickItem *swatch = toolRoot ? toolRoot->findChild<QQuickItem *>(QStringLiteral("colorButton")) : nullptr;
+    if (swatch && shouldShow(ToolBar)) {
+        const QRect inBar = swatch->mapRectToScene(QRectF(0, 0, swatch->width(), swatch->height())).toRect();
+        m_colorArea->setGeometry(inBar.translated(m_surfaces[ToolBar]->pos()));
+        if (!m_colorArea->isVisible()) {
+            m_colorArea->show();
+            m_colorArea->raise();
+        }
+    } else {
+        m_colorArea->hide();
+    }
 
     int bottom = a.bottom() + 1;
     const QSize strip = implicitSize(Strip);

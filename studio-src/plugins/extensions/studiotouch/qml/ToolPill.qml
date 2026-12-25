@@ -34,7 +34,9 @@ Pill {
         IconButton { actionId: "studio:eraser" }
         IconButton { actionId: "studio:layers" }
         IconButton { actionId: "studio:features"; visible: studio.features.count > 0 }
+        // Taps and color drags go to ColorButtonArea in StudioOverlay.cpp.
         Item {
+            objectName: "colorButton"
             width: Theme.button; height: Theme.button
             Rectangle {
                 anchors.centerIn: parent
@@ -42,7 +44,6 @@ Pill {
                 color: studio.color
                 border { width: 2; color: studio.panel === "color" ? Theme.active : Theme.faint }
             }
-            MouseArea { anchors.fill: parent; onClicked: studio.togglePanel("color") }
         }
     }
 }
