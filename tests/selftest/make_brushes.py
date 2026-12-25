@@ -90,6 +90,14 @@ def main(folder):
         out.writestr("Brush.archive", good)
         out.writestr("Shape.png", png(leaf))
 
+    # a photo of white paper as a phone takes it: hardly any contrast, light from one side
+    side = (1600, 1200)
+    grain = Image.effect_noise(side, 60).filter(ImageFilter.GaussianBlur(2.2)).point(lambda v: max(0, min(255, (v - 128) * 2 + 128)))
+    light = Image.linear_gradient("L").rotate(30, Image.BICUBIC).crop((60, 60, 196, 196)).resize(side, Image.BICUBIC)
+    photo = Image.blend(Image.blend(grain, light, 0.8), Image.new("L", side, 255), 0.55)
+    photo.convert("RGB").save(folder / "photo of paper.jpg", quality=88)
+    Image.new("RGB", (800, 800), (240, 238, 230)).save(folder / "flat.png")
+
     # damaged ones: must be refused, not crash
     (folder / "notzip.brush").write_bytes(b"hello")
     for i in range(60):

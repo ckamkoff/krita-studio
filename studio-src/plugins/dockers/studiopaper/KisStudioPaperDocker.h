@@ -39,6 +39,9 @@ public:
 protected:
     void showEvent(QShowEvent *event) override;
 
+    /// Add an image to the library and draw on it. Returns what went wrong, if anything.
+    Q_INVOKABLE QString importFile(const QString &source);
+
 private Q_SLOTS:
     void slotPaperPicked(QListWidgetItem *item);
     void slotApplySettings();

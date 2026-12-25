@@ -360,6 +360,36 @@ private:
         undoStack()->undo();
         settle();
         check(KisStudioPaper::forImage(image()) == picked, "undoing a stroke keeps the paper");
+
+        const QString folder = qEnvironmentVariable("KRITA_STUDIO_SELFTEST_BRUSHES");
+        auto import = [&](const QString &name) {
+            QString error;
+            QMetaObject::invokeMethod(docker, "importFile", Q_RETURN_ARG(QString, error), Q_ARG(QString, folder + "/" + name));
+            wait(300);
+            return error;
+        };
+        check(!import("flat.png").isEmpty() && !import("notzip.brush").isEmpty(), "useless images are refused");
+        const QString error = import("photo of paper.jpg");
+        check(error.isEmpty(), "a photo of paper is imported " + error);
+        const KisStudioPaper photo = KisStudioPaper::forImage(image());
+        check(photo.name == "Photo of paper", "and in use: " + photo.name);
+        const QImage height = photo.heightMap();
+        height.save(m_out + "/photo-paper.png");
+        qreal seam = 0, inside = 0;
+        QVector<qreal> corners(4, 0.0);
+        const int w = height.width(), h = height.height();
+        // The photo is cut between two blocks of its JPEG compression, which
+        // are slightly off against each other. Compare with such a place.
+        const int middle = w / 16 * 8;
+        for (int y = 0; y < h; y++) {
+            const uchar *line = height.constScanLine(y);
+            seam += qAbs(line[0] - line[w - 1]);
+            inside += qAbs(line[middle] - line[middle - 1]);
+            for (int x = 0; x < w; x++) corners[(y >= h / 2) * 2 + (x >= w / 2)] += line[x] * 4.0 / (w * h);
+        }
+        const auto range = std::minmax_element(corners.begin(), corners.end());
+        check(seam < 1.5 * inside, QString("without a seam: %1 times the usual step").arg(seam / inside, 0, 'f', 2));
+        check(*range.second - *range.first < 8, QString("evenly lit: quarters differ by %1 of 255").arg(*range.second - *range.first, 0, 'f', 1));
     }
 
     /// The same strokes on every paper, for looking at

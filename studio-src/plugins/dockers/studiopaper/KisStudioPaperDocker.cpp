@@ -280,18 +280,25 @@ void KisStudioPaperDocker::slotImport()
     const QString source = dialog.filename();
     if (source.isEmpty()) return;
 
+    const QString error = importFile(source);
+    if (!error.isEmpty()) {
+        QMessageBox::warning(this, i18nc("@title:window", "Krita"), error);
+    }
+}
+
+QString KisStudioPaperDocker::importFile(const QString &source)
+{
     QString error;
     const QString added = KisStudioPaperLibrary::import(source, &error);
-    if (added.isEmpty()) {
-        QMessageBox::warning(this, i18nc("@title:window", "Krita"), error);
-        return;
-    }
+    if (added.isEmpty()) return error;
+
     reloadLibrary();
     for (int i = 0; i < m_entries.size(); i++) {
         if (m_entries[i].isImported && QFileInfo(m_entries[i].fileName) == QFileInfo(added)) {
             slotPaperPicked(m_library->item(i + 1));
         }
     }
+    return QString();
 }
 
 void KisStudioPaperDocker::slotRemove()

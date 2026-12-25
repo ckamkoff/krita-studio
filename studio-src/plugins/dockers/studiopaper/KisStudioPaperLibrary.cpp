@@ -57,6 +57,46 @@ bool isSeamless(const QImage &grey)
     }
     return seam < 1.6 * inside;
 }
+
+/// Subtract the average brightness of the surroundings, which leaves values around zero
+void removeLight(QVector<float> &values, int w, int h)
+{
+    constexpr int Cell = 64;
+    const int columns = qMax(1, w / Cell), rows = qMax(1, h / Cell);
+    QVector<float> sum(columns * rows, 0.0f), count(columns * rows, 0.0f);
+    for (int y = 0; y < h; y++) {
+        const int row = qMin(rows - 1, y * rows / h);
+        for (int x = 0; x < w; x++) {
+            const int cell = row * columns + qMin(columns - 1, x * columns / w);
+            sum[cell] += values[y * w + x];
+            count[cell] += 1.0f;
+        }
+    }
+    for (int i = 0; i < sum.size(); i++) sum[i] /= count[i];
+
+    // Straight lines between the centres of the cells, continued to the edges
+    auto locate = [](int pos, int size, int cells, int *cell, float *part) {
+        const float exact = (pos + 0.5f) * cells / size - 0.5f;
+        *cell = qBound(0, int(std::floor(exact)), qMax(0, cells - 2));
+        *part = cells > 1 ? exact - *cell : 0.0f;
+    };
+    for (int y = 0; y < h; y++) {
+        int row;
+        float partY;
+        locate(y, h, rows, &row, &partY);
+        const float *upper = sum.constData() + row * columns;
+        const float *lower = rows > 1 ? upper + columns : upper;
+        for (int x = 0; x < w; x++) {
+            int column;
+            float partX;
+            locate(x, w, columns, &column, &partX);
+            const int next = columns > 1 ? column + 1 : column;
+            const float top = upper[column] + (upper[next] - upper[column]) * partX;
+            const float bottom = lower[column] + (lower[next] - lower[column]) * partX;
+            values[y * w + x] -= top + (bottom - top) * partY;
+        }
+    }
+}
 }
 
 QVector<KisStudioPaperLibrary::Entry> KisStudioPaperLibrary::entries()
@@ -105,18 +145,14 @@ QImage KisStudioPaperLibrary::prepare(const QImage &source)
 
     // Take away uneven lighting: shadows of a scan are not tooth. A paper
     // that already repeats was prepared by somebody, so leave it alone.
-    QImage light;
-    if (!seamless) {
-        light = grey.scaled(qMax(2, w / 96), qMax(2, h / 96), Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
-                    .scaled(w, h, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
-                    .convertToFormat(QImage::Format_Grayscale8);
-    }
+    // All of this in floating point, because the grain of white paper is only
+    // a few steps of grey deep.
     QVector<float> height(w * h);
     for (int y = 0; y < h; y++) {
         const uchar *row = grey.constScanLine(y);
-        const uchar *lightRow = light.isNull() ? nullptr : light.constScanLine(y);
-        for (int x = 0; x < w; x++) height[y * w + x] = row[x] - (lightRow ? lightRow[x] : 0);
+        for (int x = 0; x < w; x++) height[y * w + x] = row[x];
     }
+    if (!seamless) removeLight(height, w, h);
 
     if (!seamless) {
         // Blend the far edges into the near ones and cut them off. Weights
