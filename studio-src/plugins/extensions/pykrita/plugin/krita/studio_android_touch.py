@@ -68,6 +68,8 @@ def fit(dialog):
     """Scroll inside a dialog that is larger than the screen."""
     screen = dialog.screen() if hasattr(dialog, "screen") else QApplication.primaryScreen()
     space = screen.availableGeometry()
+    if dialog.layout() is not None:
+        dialog.layout().activate()
     need = dialog.minimumSizeHint().expandedTo(dialog.minimumSize())
     frame = QSize(16, 48)                  # the title bar Qt draws on Android
     room = space.size() - frame
@@ -96,6 +98,9 @@ def fit(dialog):
     if dialog.width() > room.width() or dialog.height() > room.height():
         dialog.resize(dialog.size().boundedTo(room))
     if dialog.isVisible():
+        # Some plugins fix a size that was enough for the smaller controls.
+        if dialog.layout() is not None and not dialog.property("studioScrolls"):
+            dialog.resize(dialog.size().expandedTo(need).boundedTo(room))
         box = dialog.frameGeometry()
         if not space.contains(box):
             box.moveCenter(space.center())
