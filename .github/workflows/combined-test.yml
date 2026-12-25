@@ -95,10 +95,11 @@ jobs:
           adb shell input tap 1226 972                   # "Import"
           sleep 8; shot 07e-import
           adb shell dumpsys activity activities | grep -m3 -i resumed
-          adb shell input keyevent 4
-          sleep 4; shot 07f-studio-panel-after-import
+          adb shell input tap 255 584                    # my-paper.png
+          sleep 6; shot 07f-studio-panel-after-import
           adb shell input swipe 1400 1500 1400 700 1500  # the rest of the panel
-          sleep 3; shot 07g-studio-panel-end
+          sleep 3; adb shell input tap 1751 939          # "Give smooth brushes tooth too"
+          sleep 2; shot 07g-studio-panel-end
           adb shell input tap 1672 80
           sleep 2; stroke 1350; sleep 3; shot 07h-stroke-on-paper
           adb shell input tap 1768 80       # color
@@ -120,13 +121,11 @@ jobs:
           sleep 60; adb shell input tap 924 1822   # "Close" in the donation dialog
           sleep 4; adb shell input tap 924 1590    # "OK" in the scale dialog, lower now
           sleep 4; shot 13-second-start
-          adb shell input keycombination 113 42
-          sleep 8; shot 14-new-image
-          adb shell input tap 1382 1982     # "Create"
-          sleep 15; shot 15-second-canvas
+          adb shell input tap 1435 1842    # "OK": recover the picture that was never saved
+          sleep 20; shot 14-recovered
           adb shell input stylus swipe 600 900 1200 1000 700
           adb shell input stylus swipe 600 1100 1200 1200 700
-          sleep 3; shot 16-second-first-stroke
+          sleep 3; shot 15-stroke-on-recovered
 
       - name: Result
         if: always()
