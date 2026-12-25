@@ -1,4 +1,4 @@
-From f9f01515c7f39ed5a7baabe55398ecd3b8fc727a Mon Sep 17 00:00:00 2001
+From 70c265845cf1fae1663bab3d23385583908b5d9b Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 12:03:03 +0000
 Subject: [PATCH] Python API: do not run the event loop while a view is

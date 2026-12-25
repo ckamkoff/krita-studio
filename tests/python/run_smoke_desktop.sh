@@ -3,6 +3,8 @@
 # without an emulator. The tablet result is what counts: run_smoke_test.sh.
 #
 # Usage: tests/python/run_smoke_desktop.sh <krita source tree> <plugin pack dir> <out dir>
+#   STUDIO_TOUCH_PLUGINS=1: also try the tablet's finger-sized controls (needs the
+#   two lines at the end of krita/__init__.py that load studio_android)
 #   plugin pack dir: a folder with pykrita/ and actions/ from hooks/21-plugin-pack.sh
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; SRC="$1"; PACK="$2"; OUT="$3"
