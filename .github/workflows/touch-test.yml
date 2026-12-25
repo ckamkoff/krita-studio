@@ -1,0 +1,130 @@
+# Install a finished APK of the touch interface on Android running in a
+# container, paint and use the panels. GitHub's arm64 runners have no tablet
+# hardware: this finds crashes and missing pieces, not speed or pen feel.
+#
+# Runs when this file changes (set RUN_ID to the build to test).
+name: Touch interface test
+
+on:
+  push:
+    branches: [m4-touch-ui]
+    paths: [.github/workflows/touch-test.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  RUN_ID: "51779294919"   # the "Android arm64" run whose APK to test
+  ANDROID_SERIAL: localhost:5555
+
+jobs:
+  start:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q adb apksigner zipalign aapt default-jre-headless imagemagick
+          grep -m1 Features /proc/cpuinfo
+          sudo modprobe binder_linux
+          grep binder /proc/filesystems /proc/misc || true
+
+      - name: Get and sign the APK with a throwaway key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -D dl
+          apk="$(find dl -name '*.apk' | head -1)"
+          keytool -genkeypair -keystore t.ks -storepass android -alias t -keyalg RSA -dname CN=test -validity 30
+          zipalign -p 4 "$apk" a.apk
+          apksigner sign --ks t.ks --ks-pass pass:android a.apk
+          aapt dump badging a.apk | grep -E "^package|uses-permission|native-code|launchable"
+          unzip -l a.apk | grep -i kritastudio
+
+      - name: Start Android
+        id: android
+        run: |
+          docker run -d --name android --privileged -p 5555:5555 redroid/redroid:14.0.0_64only-latest \
+            androidboot.redroid_width=1848 androidboot.redroid_height=2960 androidboot.redroid_dpi=320 androidboot.redroid_gpu_mode=guest androidboot.use_memfd=1
+          for i in $(seq 60); do
+            adb connect localhost:5555 >/dev/null || true
+            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            sleep 3
+          done
+          if ! adb shell getprop sys.boot_completed | grep 1; then
+            docker ps -a; docker logs android 2>&1 | tail -20
+            docker exec android logcat -d | grep -E " [EF] " | head -60
+            sudo dmesg | tail -30
+            exit 1
+          fi
+
+      - name: Install, start and paint
+        run: |
+          adb install -g a.apk
+          adb shell appops set krita.studio MANAGE_EXTERNAL_STORAGE allow || true
+          adb logcat -c
+          adb shell settings put secure immersive_mode_confirmations confirmed
+          activity="$(aapt dump badging a.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p")"
+          adb shell am start -W -n "krita.studio/$activity"
+          mkdir -p out
+          shot() { adb exec-out screencap -p > "out/$1.png"; adb shell pidof krita.studio; }
+          sleep 75; shot 01-started
+          adb shell input tap 924 1555      # "OK" in the interface scale dialog
+          sleep 5; shot 02-welcome
+          adb shell input keycombination 113 42   # Ctrl+N
+          sleep 10; shot 03-new-image
+          adb shell input tap 1382 1982     # "Create"
+          sleep 20; shot 04-canvas
+          stroke() { adb shell input stylus swipe 600 "$1" 1200 "$(($1 + 60))" 700; }
+          stroke 900; sleep 3; shot 05-first-stroke
+          stroke 1050; stroke 1200; sleep 3; shot 06-more-strokes
+          adb shell input tap 1672 80       # layers
+          sleep 3; shot 07-layers
+          adb shell input tap 1768 80       # color
+          sleep 3; shot 08-color
+          adb shell input tap 1500 300      # a red in the color square
+          sleep 1
+          adb shell input tap 1768 80
+          sleep 2; stroke 1500; sleep 3; shot 09-color-stroke
+          adb shell settings put system accelerometer_rotation 0
+          adb shell settings put system user_rotation 1
+          sleep 10; shot 10-landscape
+          adb shell input keycombination 113 59 39   # Ctrl+Shift+K: desktop interface
+          sleep 6; shot 11-desktop
+          adb shell input keycombination 113 59 39
+          sleep 6; shot 12-touch-again
+          adb shell am force-stop krita.studio
+          adb shell am start -W -n "krita.studio/$activity"
+          sleep 45; shot 13-second-start
+          adb shell input keycombination 113 42
+          sleep 8; shot 14-new-image
+          adb shell input keyevent 66       # Enter: "Create"
+          sleep 15; shot 15-second-canvas
+          adb shell input stylus swipe 1200 700 1900 1000 700
+          sleep 3; shot 16-second-first-stroke
+
+      - name: Result
+        if: always() && steps.android.outcome == 'success'
+        timeout-minutes: 3
+        run: |
+          mkdir -p out
+          adb logcat -d > out/logcat.txt || true
+          adb logcat -b crash -d | tail -80 || true
+          echo "== Krita Studio"
+          grep -iE "krita\.studio|StudioBridge|StudioTuning|performance hints" out/logcat.txt | grep -v "ActivityTaskManager\|ClipboardService" | tail -60 || true
+          echo "== folder and settings"
+          adb shell 'ls -R "/sdcard/Krita Studio"' || true
+          # small copies of the pictures, readable from the log
+          for f in out/*.png; do
+            echo "PICTURE $f"; convert "$f" -resize 900x900 -quality 60 jpg:- | base64 -w 0; echo
+          done
+          adb shell pidof krita.studio
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: touch-test
+          path: out
+          retention-days: 7
