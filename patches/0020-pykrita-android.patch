@@ -1,0 +1,193 @@
+From 8f8204c8642a02c4bf70886ce6835f3c7cbe00a8 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 06:06:06 +0000
+Subject: [PATCH] Android: use the bundled Python
+
+Take Python, SIP and PyQt5 from the cross-compiled layer when building for
+Android, install PyKrita under share/ so it reaches the APK's assets, and
+start the interpreter from the unpacked copy.
+---
+ cmake/modules/FindPyQt5.cmake                 |  6 ++++
+ cmake/modules/FindPythonLibrary.cmake         |  8 +++++
+ cmake/modules/FindSIP.cmake                   |  6 ++++
+ cmake/modules/SIPMacros.cmake                 |  5 ++++
+ plugins/extensions/pykrita/CMakeLists.txt     |  4 ++-
+ .../extensions/pykrita/plugin/CMakeLists.txt  |  6 +++-
+ .../extensions/pykrita/plugin/utilities.cpp   | 29 +++++++++++++++++--
+ plugins/extensions/pykrita/sip/CMakeLists.txt |  4 +++
+ 8 files changed, 64 insertions(+), 4 deletions(-)
+
+diff --git a/cmake/modules/FindPyQt5.cmake b/cmake/modules/FindPyQt5.cmake
+index 7fa6ab0..47b13ba 100644
+--- a/cmake/modules/FindPyQt5.cmake
++++ b/cmake/modules/FindPyQt5.cmake
+@@ -25,6 +25,12 @@
+ #
+ # PYQT5_SIP_TAGS - The SIP tags necessary to bind to PyQt. (v5+)
+ 
++if(ANDROID)
++    # Krita Studio: answered by StudioPythonAndroid.cmake
++    set(PYQT5_FOUND TRUE)
++    return()
++endif()
++
+ IF(EXISTS PYQT5_VERSION)
+   # Already in cache, be silent
+   SET(PYQT5_FOUND TRUE)
+diff --git a/cmake/modules/FindPythonLibrary.cmake b/cmake/modules/FindPythonLibrary.cmake
+index 0604357..8ec0e56 100644
+--- a/cmake/modules/FindPythonLibrary.cmake
++++ b/cmake/modules/FindPythonLibrary.cmake
+@@ -24,6 +24,14 @@
+ # SPDX-License-Identifier: BSD-3-Clause
+ #
+ 
++if(ANDROID)
++    # Krita Studio: the cross-compiled Python layer answers for this module,
++    # FindSIP and FindPyQt5
++    include(${CMAKE_SOURCE_DIR}/cmake/studio/StudioPythonAndroid.cmake)
++    set(PythonLibrary_FOUND TRUE)
++    return()
++endif()
++
+ if(APPLE)
+     set(CMAKE_FRAMEWORK_PATH_OLD ${CMAKE_FRAMEWORK_PATH})
+     set(CMAKE_FRAMEWORK_PATH "${CMAKE_INSTALL_PREFIX}/lib" ${CMAKE_SYSTEM_FRAMEWORK_PATH})
+diff --git a/cmake/modules/FindSIP.cmake b/cmake/modules/FindSIP.cmake
+index 0c80a5b..d68a81d 100644
+--- a/cmake/modules/FindSIP.cmake
++++ b/cmake/modules/FindSIP.cmake
+@@ -26,6 +26,12 @@
+ # SPDX-License-Identifier: BSD-3-Clause
+ #
+ 
++if(ANDROID)
++    # Krita Studio: answered by StudioPythonAndroid.cmake
++    set(SIP_FOUND TRUE)
++    return()
++endif()
++
+ IF(SIP_VERSION)
+   # Already in cache, be silent
+   SET(SIP_FOUND TRUE)
+diff --git a/cmake/modules/SIPMacros.cmake b/cmake/modules/SIPMacros.cmake
+index a350222..cf7bc0e 100644
+--- a/cmake/modules/SIPMacros.cmake
++++ b/cmake/modules/SIPMacros.cmake
+@@ -249,6 +249,11 @@ else()
+         else ()
+             add_library(${_logical_name} SHARED ${_sip_output_files})
+         endif ()
++        if (ANDROID)
++            # Loaded by Python, not packed as a native library: plain name, stripped here
++            set_target_properties(${_logical_name} PROPERTIES SUFFIX ".so")
++            target_link_options(${_logical_name} PRIVATE -s)
++        endif ()
+         target_include_directories(${_logical_name} PRIVATE ${CMAKE_CURRENT_SIP_OUTPUT_DIR})
+         target_link_libraries(${_logical_name} ${PYTHON_LIBRARY})
+         target_link_libraries(${_logical_name} ${EXTRA_LINK_LIBRARIES})
+diff --git a/plugins/extensions/pykrita/CMakeLists.txt b/plugins/extensions/pykrita/CMakeLists.txt
+index 96549e7..e50493d 100644
+--- a/plugins/extensions/pykrita/CMakeLists.txt
++++ b/plugins/extensions/pykrita/CMakeLists.txt
+@@ -7,6 +7,8 @@ if (HAVE_PYQT${QT_MAJOR_VERSION} AND HAVE_SIP AND HAVE_PYTHONLIBS)
+     ENDIF(${SIP_VERSION_STR} VERSION_LESS 5)
+     add_subdirectory(sip)
+     add_subdirectory(plugin)
+-    add_subdirectory(kritarunner)
++    if (NOT ANDROID)
++        add_subdirectory(kritarunner)
++    endif()
+ 
+ endif ()
+diff --git a/plugins/extensions/pykrita/plugin/CMakeLists.txt b/plugins/extensions/pykrita/plugin/CMakeLists.txt
+index 13e26b0..69ec0a7 100644
+--- a/plugins/extensions/pykrita/plugin/CMakeLists.txt
++++ b/plugins/extensions/pykrita/plugin/CMakeLists.txt
+@@ -52,9 +52,13 @@ endif (WIN32)
+ install(TARGETS kritapykrita DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+ 
+ # Install "built-in" api
++set(_python_libs_dir ${KDE_INSTALL_LIBDIR}/krita-python-libs)
++if (ANDROID)
++    set(_python_libs_dir ${KDE_INSTALL_DATAROOTDIR}/krita-python-libs)
++endif()
+ install(
+     DIRECTORY krita
+-    DESTINATION ${KDE_INSTALL_LIBDIR}/krita-python-libs
++    DESTINATION ${_python_libs_dir}
+     FILES_MATCHING PATTERN "*.py"
+ )
+ 
+diff --git a/plugins/extensions/pykrita/plugin/utilities.cpp b/plugins/extensions/pykrita/plugin/utilities.cpp
+index 757da57..b9d9113 100644
+--- a/plugins/extensions/pykrita/plugin/utilities.cpp
++++ b/plugins/extensions/pykrita/plugin/utilities.cpp
+@@ -20,6 +20,7 @@
+ #include <Python.h>
+ 
+ #include <QDir>
++#include <QFile>
+ #include <QLibrary>
+ #include <QString>
+ #include <QStringList>
+@@ -236,8 +237,9 @@ QString Python::lastTraceback() const
+ 
+ bool Python::libraryLoad()
+ {
+-    // no-op on Windows
+-#if defined(Q_OS_UNIX) && !defined(Q_OS_MAC)
++    // no-op on Windows, and on Android, where the app's linker finds libpython
++    // as a normal dependency of this plugin
++#if defined(Q_OS_UNIX) && !defined(Q_OS_MAC) && !defined(Q_OS_ANDROID)
+     if (!s_pythonLibrary) {
+ 
+         QFileInfo fi(PYKRITA_PYTHON_LIBRARY);
+@@ -344,6 +346,29 @@ bool Python::setPath(const QStringList& scriptPaths)
+     }
+ #endif
+ 
++#ifdef Q_OS_ANDROID
++    // Krita Studio: the bundled Python, unpacked from the APK's assets
++    // (deps.d/20-python.sh). PYTHONHOME gives it its standard library.
++    const QString pythonHome = KoResourcePaths::getApplicationRoot() + "share/krita-python";
++    const QString sitePackages = QString("%1/lib/python%2.%3/site-packages")
++                                     .arg(pythonHome).arg(PY_MAJOR_VERSION).arg(PY_MINOR_VERSION);
++    if (!QFileInfo::exists(sitePackages)) {
++        errScript << "Bundled Python not found at" << pythonHome;
++        return false;
++    }
++    qputenv("PYTHONHOME", QFile::encodeName(pythonHome));
++    paths.append(sitePackages);
++    paths.append(sitePackages + "/PyQt5"); // like the desktop bundles
++    // What plugins expect from a desktop system
++    if (qEnvironmentVariableIsEmpty("TMPDIR")) {
++        qputenv("TMPDIR", QFile::encodeName(QDir::tempPath()));
++    }
++    if (qEnvironmentVariableIsEmpty("HOME")) {
++        qputenv("HOME", QFile::encodeName(QDir::homePath()));
++    }
++    qputenv("SSL_CERT_FILE", QFile::encodeName(sitePackages + "/certifi/cacert.pem"));
++#endif
++
+ #ifdef Q_OS_WIN
+     // Find embeddable Python at <root>/python
+     QDir pythonDir(KoResourcePaths::getApplicationRoot());
+diff --git a/plugins/extensions/pykrita/sip/CMakeLists.txt b/plugins/extensions/pykrita/sip/CMakeLists.txt
+index 4f308ac..12128ee 100644
+--- a/plugins/extensions/pykrita/sip/CMakeLists.txt
++++ b/plugins/extensions/pykrita/sip/CMakeLists.txt
+@@ -30,6 +30,10 @@ else()
+     set(SIP_TAGS ${PYQT_SIP_TAGS})
+     set(SIP_INCLUDES ${PYQT_SIP_DIR})
+     set(PYTHON_SITE_PACKAGES_INSTALL_DIR ${KDE_INSTALL_LIBDIR}/krita-python-libs)
++    if (ANDROID)
++        # share/ becomes the APK's assets, which Krita unpacks on first start
++        set(PYTHON_SITE_PACKAGES_INSTALL_DIR ${KDE_INSTALL_DATAROOTDIR}/krita-python-libs)
++    endif()
+     set(SIP_EXTRA_FILES_DEPEND "${CMAKE_CURRENT_SOURCE_DIR}/krita")
+     set(SIP_EXTRA_STUBS "${CMAKE_CURRENT_SOURCE_DIR}/extra.pyi")
+     add_sip_python_module_v5(PyKrita.krita ./krita/kritamod.sip kritalibkis kritaui kritaimage kritalibbrush)
+-- 
+2.43.0
+

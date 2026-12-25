@@ -44,18 +44,25 @@ fetch() { # url sha256 file
 build_cpython() {
   local src="$WORK/cpython"
   rm -rf "$src"
-  git clone -q --depth 1 -b "$CPYTHON_TAG" https://github.com/python/cpython "$src"
+  git -c advice.detachedHead=false clone -q --depth 1 -b "$CPYTHON_TAG" https://github.com/python/cpython "$src"
   [ "$(git -C "$src" rev-parse HEAD)" = "$CPYTHON_COMMIT" ] \
     || { echo "::error::CPython tag $CPYTHON_TAG is not $CPYTHON_COMMIT" >&2; exit 1; }
   export ANDROID_API_LEVEL="$PY_API_LEVEL"
   # The host environment must not leak KDE's flags into CPython's configure.
   local clean=(env -u CMAKE_TOOLCHAIN_FILE -u CFLAGS -u CXXFLAGS -u LDFLAGS)
-  (cd "$src" && "${clean[@]}" python3 Android/android.py configure-build -- --prefix="$OUT/host")
-  (cd "$src" && "${clean[@]}" python3 Android/android.py make-build)
-  "${clean[@]}" make -C "$src/cross-build/build" install >"$WORK/host-install.log" 2>&1 \
-    || { tail -50 "$WORK/host-install.log" >&2; exit 1; }
-  (cd "$src" && "${clean[@]}" python3 Android/android.py configure-host "$HOST")
-  (cd "$src" && "${clean[@]}" python3 Android/android.py make-host "$HOST")
+  # The build machine's Python 3.13, in the place android.py looks for it. It
+  # then runs android.py, which needs a newer Python than Ubuntu 22.04 has.
+  mkdir -p "$src/cross-build/build"
+  (cd "$src/cross-build/build" \
+    && "${clean[@]}" ../../configure --prefix="$OUT/host" \
+    && "${clean[@]}" make -j"$JOBS" \
+    && "${clean[@]}" make install) >"$WORK/python-host.log" 2>&1 \
+    || { tail -50 "$WORK/python-host.log" >&2; exit 1; }
+  local hostpy="$OUT/host/bin/python$PY_SHORT"
+  (cd "$src" && "${clean[@]}" "$hostpy" Android/android.py configure-host "$HOST" \
+    && "${clean[@]}" "$hostpy" Android/android.py make-host "$HOST") >"$WORK/python-android.log" 2>&1 \
+    || { tail -80 "$WORK/python-android.log" >&2; exit 1; }
+  grep -A12 'necessary bits to build\|Failed to build' "$WORK/python-android.log" || true
   rm -rf "$OUT/target"; mkdir -p "$OUT/target"
   cp -a "$src/cross-build/$HOST/prefix/." "$OUT/target/"
 }
