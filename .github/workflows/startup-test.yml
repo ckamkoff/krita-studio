@@ -2,7 +2,7 @@
 # starts. GitHub's arm64 runners have no tablet hardware: this finds crashes,
 # not speed, pen or display problems.
 #
-# Runs when RUN_ID below changes, or by hand once this file is on main.
+# Runs when this file changes, or by hand once this file is on main.
 name: Startup test
 
 on:
@@ -15,13 +15,21 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "51743005846"   # the "Android arm64" run whose APK to test
+  RUN_ID: ${{ matrix.run_id }}
   ANDROID_SERIAL: localhost:5555
 
 jobs:
   start:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # run_id: the "Android arm64" run whose APK to test
+        include:
+          - {name: tuned, run_id: "51743005846"}
+          - {name: trials, run_id: "51743005846"}   # pen trials switched on
+          - {name: stock, run_id: "48457902100"}    # plain Krita 5.3.5
     steps:
       - name: Tools
         run: |
@@ -41,7 +49,7 @@ jobs:
           zipalign -p 4 "$apk" a.apk
           apksigner sign --ks t.ks --ks-pass pass:android a.apk
           aapt dump badging a.apk | grep -E "^package|uses-permission|native-code|launchable"
-          aapt dump badging a.apk | grep -q MANAGE_EXTERNAL_STORAGE
+          [ "${{ matrix.name }}" = stock ] || aapt dump badging a.apk | grep -q MANAGE_EXTERNAL_STORAGE
           unzip -l a.apk | grep -E "kritastudiotuning|kritaglobal"
 
       - name: Start Android
@@ -63,16 +71,44 @@ jobs:
       - name: Install and start
         run: |
           adb install -g a.apk
-          adb shell appops set krita.studio MANAGE_EXTERNAL_STORAGE allow
+          adb shell appops set krita.studio MANAGE_EXTERNAL_STORAGE allow || true
           adb logcat -c
+          # no first-run hints from Android over the app
+          adb shell settings put secure immersive_mode_confirmations confirmed
           activity="$(aapt dump badging a.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p")"
           adb shell am start -W -n "krita.studio/$activity"
           mkdir -p out
-          for i in $(seq 12); do
-            sleep 15
-            adb exec-out screencap -p > "out/screen-$i.png" || true
-            adb shell pidof krita.studio || { echo "not running after $((i * 15)) s"; break; }
+          shot() { adb exec-out screencap -p > "out/$1.png"; adb shell pidof krita.studio; }
+          sleep 75; shot 1-started
+          adb shell input tap 924 1555      # "OK" in the interface scale dialog
+          sleep 5; shot 2-welcome
+          if [ "${{ matrix.name }}" = trials ]; then
+            adb root; sleep 3; adb connect "$ANDROID_SERIAL"
+            adb shell am force-stop krita.studio
+            rc="$(adb shell find /data/data/krita.studio -name kritarc | tr -d '\r' | head -1)"; echo "settings: $rc"
+            for t in shortDisplayDelay unbufferedPen predictedOutline; do
+              adb shell "sed -i 's/^switch_$t=.*//; s/^\[KritaStudioTuning\]/&\nswitch_$t=true/' $rc"
+            done
+            adb shell am start -W -n "krita.studio/$activity"
+            sleep 40; adb shell input tap 924 1555; sleep 3
+            adb shell "grep -E 'KritaStudio|switch_|applied_|fpsLimit|tabletEvents|textureSize|undoStack|memorySoft|levelOfDetail' $rc"
+          fi
+          adb shell input keycombination 113 42   # Ctrl+N
+          sleep 10; shot 3-new-image
+          adb shell input tap 1404 1859     # "Create"
+          sleep 20; shot 4-canvas
+          for y in 900 1050 1200 1350 1500 1650; do
+            adb shell input stylus swipe 600 $y 1200 $((y + 60)) 700
           done
+          sleep 5; shot 5-painted
+          adb shell input keycombination 113 54   # Ctrl+Z
+          sleep 3; shot 6-undone
+          adb shell input tap 776 20        # Settings menu
+          sleep 3; shot 7-settings-menu
+          adb shell input tap 865 69        # Configure Krita
+          sleep 8; shot 8-configure
+          adb shell input keyevent 123      # End: last page
+          sleep 3; shot 9-last-page
 
       - name: Result
         if: always()
@@ -81,11 +117,11 @@ jobs:
           adb logcat -d > out/logcat.txt || true
           adb logcat -b crash -d | tail -80 || true
           echo "== Krita Studio"
-          grep -iE "krita\.studio|StudioBridge|StudioTuning|performance hints" out/logcat.txt | grep -v "ActivityTaskManager" | tail -60 || true
+          grep -iE "krita\.studio|StudioBridge|StudioTuning|performance hints" out/logcat.txt | grep -v "ActivityTaskManager\|ClipboardService" | tail -60 || true
           echo "== folder and settings"
           adb shell 'ls -R "/sdcard/Krita Studio"' || true
-          # small copies of the first and last picture, readable from the log
-          for f in $(ls -v out/screen-*.png | sed -n '2p;$p'); do
+          # small copies of the pictures, readable from the log
+          for f in out/*.png; do
             echo "PICTURE $f"; convert "$f" -resize 900x900 -quality 60 jpg:- | base64 -w 0; echo
           done
           adb shell pidof krita.studio
@@ -93,6 +129,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: startup-test
+          name: startup-test-${{ matrix.name }}
           path: out
           retention-days: 7
