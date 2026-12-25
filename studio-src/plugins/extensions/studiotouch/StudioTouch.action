@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ActionCollection version="2" name="Krita Studio">
+  <Actions category="Krita Studio">
+    <text>Krita Studio</text>
+    <Action name="studio_touch_toggle">
+      <icon></icon>
+      <text>Touch Interface</text>
+      <whatsThis>Switch between the touch interface and the full desktop interface</whatsThis>
+      <toolTip>Switch between the touch interface and the full desktop interface</toolTip>
+      <iconText>Touch Interface</iconText>
+      <activationFlags>0</activationFlags>
+      <activationConditions>0</activationConditions>
+      <shortcut>Ctrl+Shift+K</shortcut>
+      <isCheckable>true</isCheckable>
+      <statusTip></statusTip>
+    </Action>
+  </Actions>
+</ActionCollection>

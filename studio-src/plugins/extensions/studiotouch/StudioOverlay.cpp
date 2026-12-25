@@ -1,0 +1,303 @@
+/*
+ *  SPDX-License-Identifier: GPL-3.0-or-later
+ */
+#include "StudioOverlay.h"
+#include "StudioAction.h"
+#include "StudioBridge.h"
+#include "StudioImageProvider.h"
+
+#include <QEvent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWidget>
+#include <QSurfaceFormat>
+
+#include <KisMainWindow.h>
+#include <KisSurfaceColorSpaceWrapper.h>
+#include <KisViewManager.h>
+#include <kis_debug.h>
+
+namespace {
+const int MARGIN = 12;
+const int GAP = 10;
+}
+
+StudioOverlay::StudioOverlay(KisMainWindow *window, StudioBridge *bridge)
+    : QObject(window)
+    , m_window(window)
+    , m_bridge(bridge)
+    , m_engine(new QQmlEngine(this))
+{
+    qmlRegisterType<StudioAction>("org.krita.studio", 1, 0, "StudioAction");
+
+    // Same style as Krita's own QML panels (see KisQQuickWidget).
+    if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE") && QQuickStyle::name() != QLatin1String("Fusion")) {
+        QQuickStyle::setStyle(QStringLiteral("Fusion"));
+    }
+    m_engine->addImageProvider(QStringLiteral("studio"), new StudioImageProvider(bridge));
+    m_engine->rootContext()->setContextProperty(QStringLiteral("studio"), bridge);
+
+    m_surfaces.resize(SurfaceCount);
+    m_surfaces[MenuBar] = create(QStringLiteral("MenuPill.qml"));
+    m_surfaces[ToolBar] = create(QStringLiteral("ToolPill.qml"));
+    m_surfaces[Rail] = create(QStringLiteral("Rail.qml"));
+    m_surfaces[Panel] = create(QStringLiteral("Panel.qml"));
+    m_surfaces[Strip] = create(QStringLiteral("AnimationStrip.qml"));
+    m_surfaces[Hud] = create(QStringLiteral("Hud.qml"));
+    m_surfaces[FocusTab] = create(QStringLiteral("FocusTab.qml"));
+    m_surfaces[Radial] = create(QStringLiteral("RadialMenu.qml"));
+
+    // Text fields (layer names, search) need the keyboard; nothing else may
+    // take it away from the canvas.
+    m_surfaces[Panel]->setFocusPolicy(Qt::ClickFocus);
+    m_surfaces[Hud]->setAttribute(Qt::WA_TransparentForMouseEvents);
+
+    if (QQuickItem *radial = m_surfaces[Radial]->rootObject()) {
+        connect(radial, SIGNAL(finished(QString)), this, SLOT(slotRadialFinished(QString)));
+    }
+
+    m_layoutTimer.setSingleShot(true);
+    m_layoutTimer.setInterval(0);
+    connect(&m_layoutTimer, &QTimer::timeout, this, &StudioOverlay::layout);
+    connect(bridge, &StudioBridge::ownStateChanged, this, &StudioOverlay::scheduleLayout);
+    connect(bridge, &StudioBridge::settingsChanged, this, &StudioOverlay::scheduleLayout);
+    connect(bridge, &StudioBridge::buttonsChanged, this, &StudioOverlay::scheduleLayout);
+
+    window->installEventFilter(this);
+    if (window->centralWidget()) {
+        window->centralWidget()->installEventFilter(this);
+    }
+}
+
+StudioOverlay::~StudioOverlay()
+{
+    // Before the engine: QML items must not outlive it. A null parent first,
+    // for the crash KisQQuickWidget documents (QTBUG-81247).
+    for (QQuickWidget *surface : qAsConst(m_surfaces)) {
+        surface->setParent(nullptr);
+        delete surface;
+    }
+}
+
+QQuickWidget *StudioOverlay::create(const QString &file)
+{
+    QQuickWidget *widget = new QQuickWidget(m_engine, m_window);
+
+    QSurfaceFormat format;
+    format.setRedBufferSize(8);
+    format.setGreenBufferSize(8);
+    format.setBlueBufferSize(8);
+    format.setAlphaBufferSize(8);
+    format.setColorSpace(KisSurfaceColorSpaceWrapper::makeSRGBColorSpace());
+    widget->setFormat(format);
+
+    // Needed for rounded, see-through panels over the OpenGL canvas.
+    widget->setAttribute(Qt::WA_AlwaysStackOnTop);
+    widget->setAttribute(Qt::WA_TranslucentBackground);
+    widget->setClearColor(Qt::transparent);
+    widget->setFocusPolicy(Qt::NoFocus);
+    widget->setResizeMode(QQuickWidget::SizeRootObjectToView);
+    widget->hide();
+
+    widget->setSource(QUrl(QStringLiteral("qrc:/studiotouch/qml/") + file));
+    const QList<QQmlError> errors = widget->errors();
+    for (const QQmlError &error : errors) {
+        qWarning() << "Krita Studio touch interface:" << error.toString();
+    }
+    if (QQuickItem *root = widget->rootObject()) {
+        connect(root, SIGNAL(implicitWidthChanged()), this, SLOT(scheduleLayout()));
+        connect(root, SIGNAL(implicitHeightChanged()), this, SLOT(scheduleLayout()));
+    }
+    return widget;
+}
+
+void StudioOverlay::setActive(bool active)
+{
+    m_active = active;
+    if (!active) {
+        m_bridge->closePanel();
+        closeRadial();
+    }
+    layout();
+}
+
+QRect StudioOverlay::area() const
+{
+    // The central widget and not the window, so that a Krita docker opened
+    // from the touch interface pushes our panels aside instead of being covered.
+    QWidget *central = m_window->centralWidget();
+    return central ? QRect(central->mapTo(m_window, QPoint()), central->size()) : m_window->rect();
+}
+
+bool StudioOverlay::shouldShow(int surface) const
+{
+    if (!m_active) {
+        return false;
+    }
+    const bool focus = m_bridge->focusMode();
+    switch (surface) {
+    case Panel:
+        return !m_bridge->panel().isEmpty();
+    case Strip:
+        return m_bridge->animationStrip() && !focus;
+    case Hud:
+        return !focus;
+    case FocusTab:
+        return focus;
+    case Radial:
+        return radialOpen();
+    default:
+        return !focus;
+    }
+}
+
+void StudioOverlay::scheduleLayout()
+{
+    m_layoutTimer.start();
+}
+
+void StudioOverlay::layout()
+{
+    const QRect full = area();
+    const QRect a = full.adjusted(MARGIN, MARGIN, -MARGIN, -MARGIN);
+    const bool left = m_bridge->leftHanded();
+
+    auto place = [&](int surface, const QRect &rect) {
+        QQuickWidget *widget = m_surfaces[surface];
+        if (!shouldShow(surface)) {
+            widget->hide();
+            return;
+        }
+        if (widget->geometry() != rect) {
+            widget->setGeometry(rect);
+        }
+        if (!widget->isVisible()) {
+            widget->show();
+            widget->raise();
+        }
+    };
+    auto implicitSize = [&](int surface) {
+        QQuickItem *root = m_surfaces[surface]->rootObject();
+        return root ? QSizeF(root->implicitWidth(), root->implicitHeight()).toSize().boundedTo(a.size()) : QSize();
+    };
+
+    const QSize menu = implicitSize(MenuBar);
+    const QSize tools = implicitSize(ToolBar);
+    // The rail sits under the free hand, the tools under the drawing hand.
+    place(MenuBar, QRect(left ? QPoint(a.right() - menu.width() + 1, a.top()) : a.topLeft(), menu));
+    place(ToolBar, QRect(left ? a.topLeft() : QPoint(a.right() - tools.width() + 1, a.top()), tools));
+
+    int bottom = a.bottom() + 1;
+    const QSize strip = implicitSize(Strip);
+    if (shouldShow(Strip)) {
+        const int width = qMin(a.width(), 1180);
+        place(Strip, QRect(a.left() + (a.width() - width) / 2, bottom - strip.height(), width, strip.height()));
+        bottom -= strip.height() + GAP;
+    } else {
+        place(Strip, QRect());
+    }
+
+    const int belowBars = a.top() + qMax(menu.height(), tools.height()) + GAP;
+    const QSize rail = implicitSize(Rail);
+    const int railHeight = qMin(rail.height(), bottom - belowBars);
+    const int railTop = belowBars + (bottom - belowBars - railHeight) / 2;
+    const QRect railRect(left ? a.right() - rail.width() + 1 : a.left(), railTop, rail.width(), railHeight);
+    place(Rail, railRect);
+
+    const QSize hud = implicitSize(Hud);
+    place(Hud, QRect(left ? railRect.left() - GAP - hud.width() : railRect.right() + GAP,
+                     railRect.center().y() - hud.height() / 2, hud.width(), hud.height()));
+
+    const QSize panel = implicitSize(Panel);
+    const int panelHeight = qMin(panel.height(), bottom - belowBars);
+    place(Panel, QRect(left ? a.left() : a.right() - panel.width() + 1, belowBars, panel.width(), panelHeight));
+
+    const QSize tab = implicitSize(FocusTab);
+    place(FocusTab, QRect(left ? QPoint(full.right() - tab.width() + 1, full.top()) : full.topLeft(), tab));
+
+    if (m_lastPanel != m_bridge->panel()) {
+        m_lastPanel = m_bridge->panel();
+        QWidget *canvas = m_bridge->view() ? m_bridge->view()->canvas() : nullptr;
+        if (m_lastPanel.isEmpty() && canvas && m_active) {
+            canvas->setFocus();
+        }
+    }
+}
+
+bool StudioOverlay::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::Resize || event->type() == QEvent::Move) {
+        scheduleLayout();
+    }
+    return QObject::eventFilter(watched, event);
+}
+
+// ------------------------------------------------------------ radial menu
+
+bool StudioOverlay::radialOpen() const
+{
+    const QQuickItem *root = m_surfaces[Radial]->rootObject();
+    return root && root->property("open").toBool();
+}
+
+void StudioOverlay::openRadial(const QPoint &globalPos)
+{
+    QQuickWidget *widget = m_surfaces[Radial];
+    QQuickItem *root = widget->rootObject();
+    if (!root || !m_active) {
+        return;
+    }
+    const QSize size = QSizeF(root->implicitWidth(), root->implicitHeight()).toSize();
+    const QRect bounds = area();
+    QPoint topLeft = m_window->mapFromGlobal(globalPos) - QPoint(size.width() / 2, size.height() / 2);
+    // Near an edge the menu moves inwards so that every wedge stays reachable.
+    topLeft.setX(qBound(bounds.left(), topLeft.x(), qMax(bounds.left(), bounds.right() - size.width() + 1)));
+    topLeft.setY(qBound(bounds.top(), topLeft.y(), qMax(bounds.top(), bounds.bottom() - size.height() + 1)));
+    widget->setGeometry(QRect(topLeft, size));
+
+    const QPoint local = widget->mapFromGlobal(globalPos);
+    QMetaObject::invokeMethod(root, "start", Q_ARG(QVariant, local.x()), Q_ARG(QVariant, local.y()));
+    widget->show();
+    widget->raise();
+}
+
+void StudioOverlay::moveRadial(const QPoint &globalPos)
+{
+    if (radialOpen()) {
+        const QPoint local = m_surfaces[Radial]->mapFromGlobal(globalPos);
+        QMetaObject::invokeMethod(m_surfaces[Radial]->rootObject(), "track",
+                                  Q_ARG(QVariant, local.x()), Q_ARG(QVariant, local.y()));
+    }
+}
+
+bool StudioOverlay::releaseRadial(const QPoint &globalPos)
+{
+    if (!radialOpen()) {
+        return true;
+    }
+    moveRadial(globalPos);
+    QVariant chosen;
+    QMetaObject::invokeMethod(m_surfaces[Radial]->rootObject(), "release", Q_RETURN_ARG(QVariant, chosen));
+    return chosen.toBool();
+}
+
+void StudioOverlay::closeRadial()
+{
+    if (QQuickItem *root = m_surfaces[Radial]->rootObject()) {
+        root->setProperty("open", false);
+    }
+    m_surfaces[Radial]->hide();
+}
+
+void StudioOverlay::slotRadialFinished(const QString &actionId)
+{
+    // Queued: we are inside the menu's own event handler here.
+    QTimer::singleShot(0, this, [this, actionId] {
+        closeRadial();
+        if (!actionId.isEmpty()) {
+            m_bridge->trigger(actionId);
+        }
+    });
+}
