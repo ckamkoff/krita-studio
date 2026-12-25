@@ -74,7 +74,11 @@ KisStudioTuningPage::KisStudioTuningPage(QWidget *parent)
         QLabel *description = wrappedLabel(
             info.needsRestart ? i18n("%1 Takes effect after a restart.", info.description) : info.description, tuning);
         description->setIndent(24);
-        description->setEnabled(false); // dimmed
+        QPalette dimmed = description->palette();
+        QColor color = dimmed.color(QPalette::WindowText);
+        color.setAlphaF(0.7);
+        dimmed.setColor(QPalette::WindowText, color);
+        description->setPalette(dimmed);
         tuningLayout->addWidget(box);
         tuningLayout->addWidget(description);
         m_switches.append(box);
