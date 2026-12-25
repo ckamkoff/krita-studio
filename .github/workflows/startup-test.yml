@@ -24,8 +24,8 @@ jobs:
       matrix:
         # run_id: the "Android arm64" run whose APK to test
         include:
-          - {name: tuned, run_id: "51743005846"}
-          - {name: trials, run_id: "51743005846"}   # pen trials switched on
+          - {name: tuned, run_id: "51778664803"}
+          - {name: trials, run_id: "51778664803"}   # pen trials switched on
           - {name: stock, run_id: "48457902100"}    # plain Krita 5.3.5
     env:
       RUN_ID: ${{ matrix.run_id }}
@@ -82,17 +82,23 @@ jobs:
           sleep 75; shot 1-started
           adb shell input tap 924 1555      # "OK" in the interface scale dialog
           sleep 5; shot 2-welcome
+          # second start, with the pen trials switched on in that variant
+          adb root; sleep 3; adb connect "$ANDROID_SERIAL"
+          adb shell am force-stop krita.studio
           if [ "${{ matrix.name }}" = trials ]; then
-            adb root; sleep 3; adb connect "$ANDROID_SERIAL"
-            adb shell am force-stop krita.studio
-            rc="$(adb shell find /data/user/0/krita.studio/ -name kritarc | tr -d '\r' | head -1)"; echo "settings: $rc"; adb shell id; [ -n "$rc" ] || { adb shell 'ls -la /data/user/0/krita.studio/files /data/user/0/krita.studio/files/settings; find /data/user/0 /storage/emulated/0 /data/media \( -name "*rc" -o -name "*.log" \)' | head -60; }
+            rc=/data/media/0/Android/data/krita.studio/files/settings/kritarc
             for t in shortDisplayDelay unbufferedPen predictedOutline; do
               adb shell "sed -i 's/^switch_$t=.*//; s/^\[KritaStudioTuning\]/&\nswitch_$t=true/' $rc"
             done
-            adb shell am start -W -n "krita.studio/$activity"
-            sleep 40; adb shell input tap 924 1555; sleep 3
-            adb shell "grep -E 'KritaStudio|switch_|applied_|fpsLimit|tabletEvents|textureSize|undoStack|memorySoft|levelOfDetail' $rc"
           fi
+          adb shell am start -W -n "krita.studio/$activity"
+          sleep 75; shot 2a-second-start
+          adb shell input tap 924 1590      # "OK", lower now, below a checkbox
+          sleep 5; shot 2b-second-welcome
+          adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
+          adb shell dumpsys activity processes | grep -iE "anr|notResponding" | head -5 || true
+          adb shell debuggerd -b "$(adb shell pidof krita.studio | tr -d '\r')" > out/stacks.txt || true
+          echo "== stacks"; grep -A22 -E '^"(krita.studio|qtMainLoopThrea|QtThread)' out/stacks.txt | head -90 || true
           adb shell input keycombination 113 42   # Ctrl+N
           sleep 10; shot 3-new-image
           adb shell input tap 1404 1859     # "Create"
@@ -119,6 +125,8 @@ jobs:
           echo "== Krita Studio"
           grep -iE "krita\.studio|StudioBridge|StudioTuning|performance hints" out/logcat.txt | grep -v "ActivityTaskManager\|ClipboardService" | tail -60 || true
           echo "== folder and settings"
+          adb shell "grep -E 'KritaStudio|switch_|applied_|fpsLimit|tabletEvents|textureSize|undoStack|memorySoft|maxSwap|levelOfDetail' /sdcard/Android/data/krita.studio/files/settings/kritarc" || true
+          adb shell ls /sdcard/Android/data/krita.studio/files/settings || true
           adb shell 'ls -R "/sdcard/Krita Studio"' || true
           # small copies of the pictures, readable from the log
           for f in out/*.png; do
