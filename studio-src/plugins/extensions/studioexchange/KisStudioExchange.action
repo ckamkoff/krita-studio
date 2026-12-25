@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ActionCollection version="2" name="Krita">
+  <Actions category="Krita Studio">
+    <text>Krita Studio</text>
+
+    <Action name="studio_share">
+      <icon></icon>
+      <text>Share Picture...</text>
+      <whatsThis></whatsThis>
+      <toolTip>Send a PNG of the picture to another app</toolTip>
+      <iconText></iconText>
+      <activationFlags>1</activationFlags>
+      <activationConditions>0</activationConditions>
+      <shortcut></shortcut>
+      <isCheckable>false</isCheckable>
+      <statusTip></statusTip>
+    </Action>
+
+    <Action name="studio_save_stage">
+      <icon></icon>
+      <text>Save a Stage for the Learning App</text>
+      <whatsThis></whatsThis>
+      <toolTip>Put the picture as it is now next to the assignment</toolTip>
+      <iconText></iconText>
+      <activationFlags>1</activationFlags>
+      <activationConditions>0</activationConditions>
+      <shortcut></shortcut>
+      <isCheckable>false</isCheckable>
+      <statusTip></statusTip>
+    </Action>
+
+    <Action name="studio_hand_in">
+      <icon></icon>
+      <text>Hand In to the Learning App</text>
+      <whatsThis></whatsThis>
+      <toolTip>Put the finished picture where the learning app finds it</toolTip>
+      <iconText></iconText>
+      <activationFlags>1</activationFlags>
+      <activationConditions>0</activationConditions>
+      <shortcut></shortcut>
+      <isCheckable>false</isCheckable>
+      <statusTip></statusTip>
+    </Action>
+  </Actions>
+</ActionCollection>

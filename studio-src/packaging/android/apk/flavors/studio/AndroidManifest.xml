@@ -24,6 +24,12 @@
             android:icon="@mipmap/ic_launcher_studio"
             android:roundIcon="@mipmap/ic_launcher_studio_round">
         <profileable android:shell="true" />
+        <!-- Lets an app picked in the share sheet read the shared picture -->
+        <provider
+            android:name="org.krita.android.StudioShareProvider"
+            android:authorities="${applicationId}.studioshare"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <activity
             android:name="org.krita.android.MainActivity"
             tools:replace="android:label"

@@ -57,6 +57,7 @@ private:
     QQmlEngine *m_engine;
     QVector<QQuickWidget *> m_surfaces;
     QWidget *m_colorArea {nullptr}; // owned by the window
+    QWidget *m_testPad {nullptr};
     QTimer m_layoutTimer;
     bool m_active {false};
     QString m_lastPanel;

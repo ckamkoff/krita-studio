@@ -2,6 +2,7 @@
 set(kritastudiotouch_SOURCES
     StudioTouchPlugin.cpp
     StudioBridge.cpp
+    StudioBrushEditor.cpp
     StudioAction.cpp
     StudioImageProvider.cpp
     StudioModels.cpp
@@ -18,6 +19,8 @@ qt_add_resources(kritastudiotouch_SOURCES studiotouch.qrc)
 kis_add_library(kritastudiotouch MODULE ${kritastudiotouch_SOURCES})
 target_link_libraries(kritastudiotouch
     kritaui
+    kritalibpaintop
+    kritaresourcewidgets
     Qt${QT_MAJOR_VERSION}::Quick
     Qt${QT_MAJOR_VERSION}::QuickWidgets
     Qt${QT_MAJOR_VERSION}::QuickControls2

@@ -1,0 +1,11 @@
+set(kritastudioexchange_SOURCES KisStudioExchange.cpp KisStudioAssignments.cpp)
+# Loaded by the touch interface (studiotouch), so nothing here links to QML
+qt_add_resources(kritastudioexchange_SOURCES studioexchange.qrc)
+kis_add_library(kritastudioexchange MODULE ${kritastudioexchange_SOURCES})
+target_link_libraries(kritastudioexchange kritaui)
+if (ANDROID AND QT_MAJOR_VERSION STREQUAL "5")
+    target_link_libraries(kritastudioexchange Qt5::AndroidExtras)
+endif()
+install(TARGETS kritastudioexchange DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(FILES KisStudioExchange.action DESTINATION ${KDE_INSTALL_DATADIR}/krita/actions)
+install(FILES kritastudioexchange.xmlgui DESTINATION ${KDE_INSTALL_DATADIR}/kritaplugins)

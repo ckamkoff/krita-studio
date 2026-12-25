@@ -14,6 +14,7 @@
 class QAction;
 class KisViewManager;
 class StudioAnimation;
+class StudioBrushEditor;
 class StudioCommandModel;
 class StudioFeatureModel;
 class StudioInputMode;
@@ -63,6 +64,7 @@ class StudioBridge : public QObject
     Q_PROPERTY(QObject *commands READ commands CONSTANT)
     Q_PROPERTY(QObject *features READ features CONSTANT)
     Q_PROPERTY(QObject *animation READ animation CONSTANT)
+    Q_PROPERTY(QObject *brush READ brush CONSTANT)
 public:
     StudioBridge(KisViewManager *view, StudioInputMode *inputMode, QObject *parent);
     ~StudioBridge() override;
@@ -118,6 +120,8 @@ public:
     QObject *commands() const;
     QObject *features() const;
     QObject *animation() const;
+    QObject *brush() const;
+    StudioBrushEditor *brushEditor() const { return m_brushEditor; }
 
     // Actions by name (see StudioAction)
     QAction *findAction(const QString &id) const;
@@ -178,6 +182,7 @@ private:
     StudioCommandModel *m_commands;
     StudioFeatureModel *m_features;
     StudioAnimation *m_animation;
+    StudioBrushEditor *m_brushEditor;
 
     QString m_panel;
     bool m_focusMode {false};

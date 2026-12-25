@@ -118,8 +118,8 @@ jobs:
           adb shell settings put system user_rotation 0
           adb shell am force-stop krita.studio
           adb shell am start -W -n "krita.studio/$activity"
-          sleep 60; adb shell input tap 924 1822   # "Close" in the donation dialog
-          sleep 4; adb shell input tap 924 1590    # "OK" in the scale dialog, lower now
+          sleep 60; shot 12b-scale-question        # the loading picture is gone by itself
+          adb shell input tap 924 1590             # "OK" in the scale dialog
           sleep 4; shot 13-second-start
           adb shell input tap 1435 1842    # "OK": recover the picture that was never saved
           sleep 20; shot 14-recovered

@@ -12,6 +12,8 @@
     <file>qml/SearchField.qml</file>
     <file>qml/ValueSlider.qml</file>
     <file>qml/ToggleRow.qml</file>
+    <file>qml/PanelSlider.qml</file>
+    <file>qml/BrushEditPanel.qml</file>
     <file>qml/RailSlider.qml</file>
     <file>qml/MenuPill.qml</file>
     <file>qml/ToolPill.qml</file>

@@ -4,7 +4,7 @@
  *  SPDX-License-Identifier: GPL-2.0-or-later
  */
 import QtQuick 2.15
-import "qrc:/studiotouch/qml"
+import "."
 
 // The slider of the touch interface, for a panel that scrolls: it only moves
 // on a tap or a sideways drag, so scrolling across it doesn't change anything.

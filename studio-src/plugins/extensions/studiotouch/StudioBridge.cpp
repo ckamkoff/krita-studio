@@ -3,6 +3,7 @@
  */
 #include "StudioBridge.h"
 #include "StudioAnimation.h"
+#include "StudioBrushEditor.h"
 #include "StudioInputMode.h"
 #include "StudioLayerModel.h"
 #include "StudioModels.h"
@@ -97,6 +98,7 @@ StudioBridge::StudioBridge(KisViewManager *view, StudioInputMode *inputMode, QOb
     m_commands = new StudioCommandModel(view, this);
     m_features = new StudioFeatureModel(view, this);
     m_animation = new StudioAnimation(view, this);
+    m_brushEditor = new StudioBrushEditor(view, this);
 
     m_leftHanded = config().readEntry("leftHanded", false);
     m_animationStrip = config().readEntry("animationStrip", false);
@@ -328,6 +330,7 @@ void StudioBridge::setPanel(const QString &panel)
         m_tools->rebuild();
     }
     m_layers->setLive(panel == QLatin1String("layers"));
+    m_brushEditor->setLive(panel == QLatin1String("brush"));
     Q_EMIT ownStateChanged();
 }
 
@@ -363,6 +366,7 @@ void StudioBridge::setFocusMode(bool on)
     if (on) {
         m_panel.clear();
         m_layers->setLive(false);
+        m_brushEditor->setLive(false);
     }
     Q_EMIT ownStateChanged();
 }
@@ -425,6 +429,7 @@ QObject *StudioBridge::tools() const { return m_tools; }
 QObject *StudioBridge::commands() const { return m_commands; }
 QObject *StudioBridge::features() const { return m_features; }
 QObject *StudioBridge::animation() const { return m_animation; }
+QObject *StudioBridge::brush() const { return m_brushEditor; }
 
 // ---------------------------------------------------------------- actions
 
