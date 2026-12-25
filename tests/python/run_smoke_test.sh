@@ -72,7 +72,10 @@ adb shell am start -W -n "$UI"
 sleep 20; tap close; tap ok
 end=$((SECONDS + ${SMOKE_MINUTES:-25} * 60)); state=running
 while [ $SECONDS -lt $end ]; do
-  sleep 10
+  sleep 3
+  # The tests ask for help with what they cannot see or press themselves.
+  if [ -z "${boxed:-}" ] && grep -q 'SMOKE NATIVE BOX' "$OUT/logcat.txt"; then boxed=1; snap native-message-box; tap ok; fi
+  k="$(grep -c 'SMOKE STUCK' "$OUT/logcat.txt" || true)"; [ "$k" = "${stuck:-0}" ] || { stuck="$k"; snap "stuck-$k"; }
   if grep -q 'SMOKE FINISHED' "$OUT/logcat.txt"; then state=finished; break; fi
   # The tests begin about 10 s after Krita is up; each prints its result.
   if [ $((SECONDS - ${quiet:=$SECONDS})) -gt 240 ]; then state="no progress for 4 minutes"; break; fi
@@ -85,7 +88,7 @@ R="$(adb shell "find $F $X -name studio-smoke -type d 2>/dev/null | head -1" | t
 if [ "$state" != finished ]; then
   echo "== settings now"; adb shell "cat $RC" | grep -A60 '^\[python\]' | head -70 || true
   echo "== crash or Python output"
-  grep -E 'FATAL|DEBUG  |Fatal|python\.std|krita\.scripting' "$OUT/logcat.txt" | tail -80 || true
+  grep -E 'FATAL|DEBUG  |Fatal|python\.std|krita\.scripting' "$OUT/logcat.txt" | tail -200 || true
   echo "== everything Krita wrote"
   pids="$(sed -nE 's/.*Start proc ([0-9]+):krita\.studio.*/\1/p' "$OUT/logcat.txt" | sort -u | paste -sd'|' -)"
   grep -E "\( *(${pids:-0})\):" "$OUT/logcat.txt" | grep -vE 'Unpack|Copying|SwiftShader|Compat|NOT COOL|db.migration|vulkan|System.err' | cut -c1-300 | tail -250 || true

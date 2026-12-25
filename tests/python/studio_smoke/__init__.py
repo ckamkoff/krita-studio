@@ -30,6 +30,12 @@ from PyQt5.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox,
 KI = Krita.instance()
 OUT = os.environ.get("STUDIO_SMOKE_OUT") or os.path.join(KI.getAppDataLocation(), "studio-smoke")
 STEP_TIMEOUT = float(os.environ.get("STUDIO_SMOKE_TIMEOUT", "60"))
+ANDROID = hasattr(sys, "getandroidapilevel")
+if ANDROID:
+    # Android draws message boxes and file pickers itself, outside Krita, where
+    # these tests cannot press buttons. One test shows such a box on purpose;
+    # the others use Krita's own dialogs.
+    QApplication.setAttribute(Qt.AA_DontUseNativeDialogs)
 TESTS = []        # (plugin, title, generator function)
 W, H = 320, 240
 
@@ -211,6 +217,25 @@ def valid_image(path):
     img = QImage(path)
     check(not img.isNull(), "%s is not a readable image" % os.path.basename(path))
     return img
+
+
+@test("krita", "Android's own message box opens and its button works")
+def t_native_box():
+    if not ANDROID:
+        raise Skip("Android only")
+    answers = []
+
+    def ask():
+        QApplication.setAttribute(Qt.AA_DontUseNativeDialogs, False)
+        try:
+            answers.append(QMessageBox.information(
+                KI.activeWindow().qwindow(), "Studio test", "Native message box"))
+        finally:
+            QApplication.setAttribute(Qt.AA_DontUseNativeDialogs)
+    later(ask)
+    yield 2
+    say("NATIVE BOX")          # run_smoke_test.sh takes a picture and presses OK
+    yield lambda: bool(answers)
 
 
 # --- Krita's own plugins
@@ -869,10 +894,18 @@ class Runner:
                     if R.errors:
                         raise Fail("the plugin raised an error")
                     if time.time() > self.deadline:
+                        if not self.stuck:
+                            # time for run_smoke_test.sh to take a picture
+                            self.stuck, self.deadline = True, time.time() + 8
+                            say("STUCK", [(type(w).__name__, w.windowTitle(), w.isVisible())
+                                          for w in QApplication.topLevelWidgets()
+                                          if isinstance(w, QDialog)])
+                            return
                         raise Fail("timed out")
                     return
             elif self.wait is not None and time.time() < self.wait:
                 return
+            self.stuck = False
             nxt = next(self.gen)
             self.deadline = time.time() + STEP_TIMEOUT
             self.wait = nxt if callable(nxt) else time.time() + nxt
