@@ -1,22 +1,17 @@
 #!/usr/bin/env bash
 # Install an APK on Android and run the plugin smoke tests inside Krita.
 # Usage: tests/python/run_smoke_test.sh <apk (unsigned)> <out dir>
-# On an arm64 machine Android runs in a container and the app natively; on
-# x86_64 it runs in the emulator, which translates the app's arm64 code.
+# Needs an arm64 Linux machine with adb, zipalign, apksigner and Java.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$HERE/../.."; APK="$1"; OUT="$2"; mkdir -p "$OUT"
 . "$ROOT/studio.env"; PKG="$STUDIO_APPLICATION_ID"
-arm=; [ "$(uname -m)" != aarch64 ] || arm=1
-# Without the Android SDK (arm64 machines) use Ubuntu's zipalign and apksigner.
-[ -n "$arm" ] || export PATH="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1):$PATH"
 # A throwaway key, made here and deleted with the machine. Never the real one.
 T="$(mktemp -d)"
 keytool -genkeypair -keystore "$T/k" -storepass throwaway -alias t -keyalg RSA -keysize 2048 -validity 2 -dname CN=smoke-test 2>/dev/null
 zipalign -f -p 4 "$APK" "$T/a.apk"
 apksigner sign --ks "$T/k" --ks-pass pass:throwaway --ks-key-alias t "$T/a.apk"
 
-if [ -n "$arm" ]; then . "$HERE/container.sh"; start_container
-else . "$HERE/emulator.sh"; start_emulator; fi
+. "$HERE/container.sh"; start_container
 adb logcat -G 16M; adb logcat -c; adb logcat -v time > "$OUT/logcat.txt" & LC=$!
 snap() { adb exec-out screencap -p > "$OUT/$1.png" || true; }
 trap 'snap last-screen; kill $LC 2>/dev/null || true' EXIT
@@ -30,7 +25,20 @@ adb shell am start -W -n "$UI" || true
 for i in $(seq 1 150); do
   adb shell "[ -f $F/share/krita/pykrita/libkritapykrita/__init__.py ] || [ -f $F/share/krita-python-libs/krita/__init__.py ]" && break; sleep 2
 done
-sleep "${FIRST_START_WAIT:-60}"; snap first-start
+sleep "${FIRST_START_WAIT:-40}"; snap first-start
+# Answer Android's start-up dialogs (support Krita, interface size), then send
+# Krita to the background, which makes it save its settings.
+tap() {
+  local b
+  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  b="$(adb shell cat /data/local/tmp/ui.xml 2>/dev/null | tr '>' '\n' | grep -iE "text=\"($1)\"" | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | head -1)"
+  [ -n "$b" ] || return 0
+  set -- $b; echo "tap $((($1 + $3) / 2)) $((($2 + $4) / 2))"
+  adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 3
+}
+tap close; tap ok; tap ok; snap first-start-ready
+adb shell input keyevent HOME; sleep 5
+echo "settings files:"; adb shell "find /data/data/$PKG -name '*rc' -not -path '*/share/*' | head"
 adb shell "ls $F $F/share | head -60; ls $F/settings 2>/dev/null; du -sh $F"
 adb shell am force-stop "$PKG"; sleep 2
 
@@ -39,7 +47,8 @@ adb shell am force-stop "$PKG"; sleep 2
 own="$(adb shell stat -c %u "$F" | tr -d '\r')"
 adb shell "mkdir -p $F/krita/pykrita"
 adb push "$HERE/studio_smoke" "$HERE/studio_smoke.desktop" "$F/share/krita/pykrita/" >/dev/null
-RC="$F/settings/kritarc"
+RC="$(adb shell "find /data/data/$PKG -name kritarc -not -path '*/share/*'" | tr -d '\r' | head -1)"
+RC="${RC:-$F/settings/kritarc}"; echo "settings: $RC"; adb shell "mkdir -p $F/settings"
 adb pull "$RC" "$T/kritarc" 2>/dev/null || : > "$T/kritarc"
 mods="$(adb shell "cat $F/share/krita/pykrita/*.desktop" | tr -d '\r' | sed -n 's/^X-KDE-Library=//p' | sort -u)"
 python3 - "$T/kritarc" $mods <<'P'
@@ -57,18 +66,28 @@ P
 adb push "$T/kritarc" "$RC" >/dev/null
 adb shell "chown -R $own:$own $F/share/krita/pykrita/studio_smoke* $F/krita $F/settings; restorecon -R $F" || true
 
-adb logcat -c || true
+adb shell "ls -la ${RC%/*} $F/share/krita/pykrita | head -60"
+
 adb shell am start -W -n "$UI"
+sleep 20; tap close; tap ok
 end=$((SECONDS + ${SMOKE_MINUTES:-25} * 60)); state=running
 while [ $SECONDS -lt $end ]; do
   sleep 10
   if grep -q 'SMOKE FINISHED' "$OUT/logcat.txt"; then state=finished; break; fi
+  # The tests begin about 10 s after Krita is up; each prints its result.
+  if [ $((SECONDS - ${quiet:=$SECONDS})) -gt 240 ]; then state="no progress for 4 minutes"; break; fi
+  n="$(grep -c 'SMOKE' "$OUT/logcat.txt" || true)"; [ "$n" = "${seen:-0}" ] || { seen="$n"; quiet=$SECONDS; }
   adb shell pidof "$PKG" >/dev/null || { state="app is gone (crash)"; break; }
 done
 echo "state: $state"; snap after-tests
 R="$(adb shell "find $F /data/user/0/$PKG -name studio-smoke -type d 2>/dev/null | head -1" | tr -d '\r')"
 [ -z "$R" ] || { adb shell "rm -rf $R/work"; adb pull "$R" "$OUT/" >/dev/null || true; }
 if [ "$state" != finished ]; then
-  grep -E 'FATAL|DEBUG  |Fatal|python\.std|krita\.scripting' "$OUT/logcat.txt" | tail -80
+  echo "== settings now"; adb shell "cat $RC" | grep -A60 '^\[python\]' | head -70 || true
+  echo "== crash or Python output"
+  grep -E 'FATAL|DEBUG  |Fatal|python\.std|krita\.scripting' "$OUT/logcat.txt" | tail -80 || true
+  echo "== everything Krita wrote"
+  pids="$(sed -nE 's/.*Start proc ([0-9]+):krita\.studio.*/\1/p' "$OUT/logcat.txt" | sort -u | paste -sd'|' -)"
+  grep -E "\( *(${pids:-0})\):" "$OUT/logcat.txt" | grep -vE 'Unpack|Copying' | cut -c1-300 | tail -250 || true
 fi
 python3 "$HERE/smoke_report.py" "$OUT/studio-smoke/results.json"

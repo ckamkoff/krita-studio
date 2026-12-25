@@ -940,4 +940,5 @@ class StudioSmoke(Extension):
         self.runner.start()
 
 
+say("test plugin loaded, Python", sys.version.split()[0])
 KI.addExtension(StudioSmoke(KI))

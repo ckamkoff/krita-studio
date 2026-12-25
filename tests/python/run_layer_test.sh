@@ -1,8 +1,18 @@
 #!/usr/bin/env bash
-# Usage: tests/python/run_layer_test.sh <install-prefix> <python-layer-out-dir>
+# Try the bare Python layer on Android, without Krita.
+# On the build machine:  run_layer_test.sh pack <install-prefix> <python-layer-out-dir> <file.tar.gz>
+# On an arm64 machine:   run_layer_test.sh run <file.tar.gz>
 set -euo pipefail
-HERE="$(cd "$(dirname "$0")" && pwd)"; PREFIX="$1"; OUT="$2"
-. "$HERE/emulator.sh"; start_emulator
+HERE="$(cd "$(dirname "$0")" && pwd)"
+if [ "$1" = run ]; then
+  . "$HERE/container.sh"; start_container
+  adb push "$2" /data/local/tmp/py.tar.gz >/dev/null
+  adb shell 'cd /data/local/tmp && tar -xzf py.tar.gz && cd py && chmod 755 python3.13
+    LD_LIBRARY_PATH=$PWD/lib PYTHONHOME=$PWD/home TMPDIR=/data/local/tmp HOME=/data/local/tmp ./python3.13 layer_test.py' 2>&1 | tee /tmp/layer.txt
+  grep -q 'LAYER_TEST PASSED' /tmp/layer.txt
+  exit
+fi
+PREFIX="$2"; OUT="$3"
 S="$(mktemp -d)/py"; mkdir -p "$S/lib"
 cp -a "$OUT/apk/share/krita-python" "$S/home"
 cp -L "$OUT"/apk/lib/*.so "$S/lib/"
@@ -16,12 +26,4 @@ for _ in 1 2 3; do
   done
 done
 cp -L "$OUT"/target/bin/python3.13 "$S/"; cp "$HERE/layer_test.py" "$S/"
-adb push "$S" /data/local/tmp/ >/dev/null
-adb shell getprop ro.product.cpu.abilist
-# arm64 program on an x86_64 image: normally started through binfmt_misc; if
-# that is not set up for the shell, call the translator directly.
-adb shell 'cd /data/local/tmp/py && chmod 755 python3.13
-  export LD_LIBRARY_PATH=$PWD/lib PYTHONHOME=$PWD/home TMPDIR=/data/local/tmp HOME=/data/local/tmp
-  run=; ./python3.13 -c "print(1)" >/dev/null 2>&1 || run=$(ls /system/bin/*program_runner*arm64* 2>/dev/null | head -1)
-  echo "runner: ${run:-binfmt_misc}"; $run ./python3.13 layer_test.py' 2>&1 | tee /tmp/layer.txt
-grep -q 'LAYER_TEST PASSED' /tmp/layer.txt
+tar -czf "$4" -C "${S%/py}" py
