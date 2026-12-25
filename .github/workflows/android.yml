@@ -28,10 +28,15 @@ on:
         description: Measurement build (qDebug/stdio to logcat). Never published.
         type: boolean
         default: false
+      store_deps:
+        description: Also store KDE's prebuilt libraries as a 90-day artifact
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
       - KRITA_REF
+      - DEPS_REF
       - studio.env
       - studio-src/**
       - patches/**
@@ -48,6 +53,7 @@ concurrency:
 
 permissions:
   contents: write   # create releases
+  actions: read     # read stored dependency artifacts
 
 jobs:
   build:
@@ -133,6 +139,20 @@ jobs:
           key: deps-arm64-${{ steps.ver.outputs.krita_commit }}
           restore-keys: deps-arm64-
 
+      # Caches vanish after 7 days without a build. A copy is kept as a run
+      # artifact for 90 days; when the cache is gone, take the newest copy.
+      - name: Fall back to the stored dependency copy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if compgen -G "/mnt/cache/artifacts/ext_qt-*.tar" >/dev/null; then echo "have cached dependencies"; exit 0; fi
+          id="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=kde-deps-arm64&per_page=20" \
+                --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')"
+          [ -n "$id" ] || { echo "::warning::no stored dependencies; will ask invent.kde.org"; exit 0; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/deps.zip"
+          unzip -q "$RUNNER_TEMP/deps.zip" -d /mnt/cache/artifacts && rm "$RUNNER_TEMP/deps.zip"
+          ls /mnt/cache/artifacts | wc -l
+
       - name: Prepare tree (pin, patches, overlay, hooks)
         run: bash scripts/prepare-tree.sh
 
@@ -162,6 +182,15 @@ jobs:
         with:
           path: /mnt/cache/artifacts
           key: deps-arm64-${{ steps.ver.outputs.krita_commit }}
+
+      - name: Store a long-lived copy of the dependencies
+        if: inputs.store_deps
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kde-deps-arm64
+          path: /mnt/cache/artifacts/*
+          compression-level: 1
+          retention-days: 90
 
       - name: Sign
         if: env.HAVE_KEY == 'true'

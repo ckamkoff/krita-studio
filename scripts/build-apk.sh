@@ -27,7 +27,6 @@ ci_var() {
   echo "${v:-master}"
 }
 DEPS_BRANCH="$(ci_var DEPS_BRANCH_NAME_ANDROID)"
-DEPS_REPO_BRANCH="$(ci_var DEPS_REPO_BRANCH_NAME_ANDROID)"
 
 # Upstream CI variables (android.yml: .android-base, -release, arm64 mixin).
 export KDECI_ANDROID_ABI="$STUDIO_ABI"
@@ -65,12 +64,23 @@ mkdir -p "$KDECI_WORKDIR_PATH" "$KDECI_CACHE_PATH" "$KDECI_CC_CACHE"
 export STUDIO_APPLICATION_ID STUDIO_VERSION_CODE STUDIO_VERSION_NAME
 
 echo "== Krita Studio $STUDIO_VERSION_NAME (code $STUDIO_VERSION_CODE) id=$STUDIO_APPLICATION_ID"
-echo "== deps branch: $DEPS_BRANCH (deps repo branch: $DEPS_REPO_BRANCH)"
+echo "== deps branch: $DEPS_BRANCH"
 
 cd "$STUDIO_SRC" || exit 1
 rm -rf krita-deps-management venv
-git clone -q --depth=1 -b "$DEPS_REPO_BRANCH" https://invent.kde.org/packaging/krita-deps-management.git
-git clone -q --depth=1 https://invent.kde.org/packaging/krita-ci-utilities.git krita-deps-management/ci-utilities
+fetch_pinned() {   # repo commit dir
+  git init -q "$3"
+  git -C "$3" fetch -q --depth=1 "$1" "$2"
+  git -C "$3" -c advice.detachedHead=false checkout -q FETCH_HEAD
+}
+fetch_pinned "$KDE_DEPS_REPO" "$KDE_DEPS_COMMIT" krita-deps-management
+fetch_pinned "$KDE_CI_REPO" "$KDE_CI_COMMIT" krita-deps-management/ci-utilities
+# KDE's prebuilt Qt and libraries live only on invent.kde.org. Use the copies
+# in KDECI_CACHE_PATH when they are there, without asking the server.
+if compgen -G "$KDECI_CACHE_PATH/ext_qt-*.tar" >/dev/null && [ "${STUDIO_ONLINE_DEPS:-0}" != 1 ]; then
+  python3 "$REPO_ROOT/scripts/offline-deps.py" krita-deps-management/ci-utilities/components/Package.py
+  export KDECI_ALLOW_PACKAGE_OVERRIDE_BY_CACHE=1
+fi
 echo "== krita-deps-management $(git -C krita-deps-management rev-parse --short HEAD), ci-utilities $(git -C krita-deps-management/ci-utilities rev-parse --short HEAD)"
 
 python3 -m venv venv --upgrade-deps

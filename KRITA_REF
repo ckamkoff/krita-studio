@@ -8,7 +8,9 @@
 # KRITA_COMMIT  the commit the tag must resolve to (the build fails otherwise)
 # KRITA_VERSION the Qt5 version this source must report (checked in CMakeLists.txt)
 # To update: change all three lines together.
-KRITA_REPO=https://invent.kde.org/graphics/krita.git
+# KRITA_REPO    KDE's official GitHub mirror; invent.kde.org refuses GitHub
+#               Actions runners. The commit check makes the source identical.
+KRITA_REPO=https://github.com/KDE/krita.git
 KRITA_TAG=v6.0.5
 KRITA_COMMIT=1706bc8e0469b330017001fe9ddf89ddbfe15950
 KRITA_VERSION=5.3.5
