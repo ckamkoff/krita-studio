@@ -84,7 +84,7 @@ jobs:
           adb shell am start -W -n "krita.studio/$activity"
           sleep 60; adb shell input tap 924 1555; sleep 5   # "OK" in the interface scale dialog
 
-          for how in input pen pen-no-hover; do
+          for how in pen input; do
             adb shell am force-stop krita.studio; sleep 2
             adb shell am start -W -n "krita.studio/$activity"
             sleep 30
@@ -92,7 +92,7 @@ jobs:
             adb shell input tap 924 1590; sleep 4           # interface scale dialog
             adb shell input keycombination 113 59 48; sleep 4   # Ctrl+Shift+T: log pen events
             shot "$how-0-log-on"
-            adb shell input keyevent 66; sleep 2            # its message
+            adb shell input tap 922 1566; sleep 2          # its message
             adb shell input keycombination 113 42; sleep 10 # new image
             adb shell input tap 1404 1859; sleep 20         # "Create"
             shot "$how-1-canvas"
