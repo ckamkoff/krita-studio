@@ -32,11 +32,11 @@ tap() {
   local b
   adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
   b="$(adb shell cat /data/local/tmp/ui.xml 2>/dev/null | tr '>' '\n' | grep -iE "text=\"($1)\"" | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | head -1)" || true
-  [ -n "$b" ] || return 0
+  [ -n "$b" ] || return 1
   set -- $b; echo "tap $((($1 + $3) / 2)) $((($2 + $4) / 2))"
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 3
 }
-tap close; tap ok; tap ok; snap first-start-ready
+tap close || true; tap ok || true; tap ok || true; snap first-start-ready
 adb shell input keyevent HOME; sleep 5
 adb shell "ls $F $F/share | head -60; ls $F/settings 2>/dev/null; du -sh $F"
 adb shell am force-stop "$PKG"; sleep 2
@@ -51,12 +51,19 @@ X="/data/media/0/Android/data/$PKG/files"; RC="$X/settings/kritarc"
 adb shell "ls -la $X/settings" || true
 adb pull "$RC" "$T/kritarc" 2>/dev/null || : > "$T/kritarc"
 mods="$(adb shell "cat $F/share/krita/pykrita/*.desktop" | tr -d '\r' | sed -n 's/^X-KDE-Library=//p' | sort -u)"
+# These must be on in a fresh install (Krita's kritarc and hooks/21-plugin-pack.sh).
+# Nothing is written for them, so their tests also prove that they are.
+defaults="colorspace comics_project_management_tools documenttools exportlayers filtermanager
+  lastdocumentsdocker mutator quick_settings_docker scripter tenbrushes tenscripts plugin_importer
+  workflow_buttons batch_exporter $(python3 -c 'import json,sys; print(*[p["module"] for p in json.load(open(sys.argv[1]))["plugins"]])' "$ROOT/python/plugins.json")"
+for m in $defaults; do mods="$(grep -vx "$m" <<<"$mods")"; done
+echo "switched on by the test:" $mods
 python3 - "$T/kritarc" $mods <<'P'
 import sys
 p, mods = sys.argv[1], sys.argv[2:]
 lines = open(p).read().splitlines()
 if "[python]" not in lines: lines += ["", "[python]"]
-lines = [l for l in lines if not (l.startswith("enable_") and l.split("=")[0][7:] in mods)]
+lines = [l for l in lines if not l.startswith("enable_")]
 i = lines.index("[python]") + 1
 lines[i:i] = ["enable_%s=true" % m for m in mods]
 # No question about the interface size at every start; it would cover the tests.
@@ -74,12 +81,14 @@ while [ $SECONDS -lt $end ]; do
   sleep 3
   # The tests ask for help with what they cannot see or press themselves.
   if [ -z "${went:-}" ] && go="$(sed -n 's/.*SMOKE READY //p' "$OUT/logcat.txt" | tail -1 | tr -d '\r')" && [ -n "$go" ]; then
-    went=1; sleep 5; tap close; tap ok; sleep 2; snap before-tests; adb shell "touch '$go'"
+    went=1; sleep 5; tap close || true; tap ok || true; sleep 2; snap before-tests; adb shell "touch '$go'"
   fi
   b="$(grep -c 'SMOKE NATIVE BOX' "$OUT/logcat.txt" || true)"
   if [ "$b" != "${boxes:-0}" ]; then
     boxes="$b"; snap "message-box-$b"
-    label="$(sed -n 's/.*SMOKE NATIVE BOX //p' "$OUT/logcat.txt" | tail -1 | tr -d '\r')"; echo "message box $b: $label"; tap "$label"
+    label="$(sed -n 's/.*SMOKE NATIVE BOX //p' "$OUT/logcat.txt" | tail -1 | tr -d '\r')"; echo "message box $b: $label"
+    # a long message scrolls, with its buttons at the end
+    tap "$label" || { adb shell input swipe 1480 1500 1480 300 300; sleep 1; snap "message-box-$b-scrolled"; tap "$label"; } || echo "no such button"
   fi
   k="$(grep -c 'SMOKE STUCK' "$OUT/logcat.txt" || true)"; [ "$k" = "${stuck:-0}" ] || { stuck="$k"; snap "stuck-$k"; }
   if grep -q 'SMOKE FINISHED' "$OUT/logcat.txt"; then state=finished; break; fi

@@ -821,6 +821,7 @@ def t_sprites():
     d = Doc()
     trigger("pykrita_spritesheetExporter")
     yield lambda: dialog("Spritesheet")
+    yield 0.1
     dlg = dialog("Spritesheet")
     shot(dlg, "spritesheetExporter")
     ui = extension("spritesheetExporterExtension").ui
