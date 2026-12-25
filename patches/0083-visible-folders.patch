@@ -13,13 +13,13 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01Pb5RL3KbycckiRwtckFzm8
 ---
  .../KisAndroidMediaEncoderRunnable.cpp        |  6 +++-
- libs/ui/animation/KisAnimationRender.cpp      |  8 ++++++
- libs/ui/animation/KisDlgAnimationRenderer.cpp | 28 +++++++++++++------
+ libs/ui/animation/KisAnimationRender.cpp      |  8 +++++
+ libs/ui/animation/KisDlgAnimationRenderer.cpp | 29 +++++++++++++------
  plugins/dockers/recorder/recorder_config.cpp  |  5 ++--
  plugins/dockers/recorder/recorder_export.cpp  |  9 +++++-
  .../dockers/recorder/recorderdocker_dock.cpp  |  5 +++-
  .../plugin_importer_extension.py              |  6 +++-
- 7 files changed, 52 insertions(+), 15 deletions(-)
+ 7 files changed, 53 insertions(+), 15 deletions(-)
 
 diff --git a/libs/ui/animation/KisAndroidMediaEncoderRunnable.cpp b/libs/ui/animation/KisAndroidMediaEncoderRunnable.cpp
 index 28aae9c..7421919 100644
@@ -72,18 +72,26 @@ index ad18b96..a248783 100644
  }
  
 diff --git a/libs/ui/animation/KisDlgAnimationRenderer.cpp b/libs/ui/animation/KisDlgAnimationRenderer.cpp
-index 4994930..736f5e7 100644
+index 4994930..ee63426 100644
 --- a/libs/ui/animation/KisDlgAnimationRenderer.cpp
 +++ b/libs/ui/animation/KisDlgAnimationRenderer.cpp
-@@ -49,6 +49,7 @@
- #include "animation/KisMediaEncoderWrapper.h"
- #else
- #include "VideoExportOptionsDialog.h"
-+#include <KisStudioStorage.h>
- #include "animation/KisFFMpegWrapper.h"
- #endif
+@@ -6,6 +6,7 @@
  
-@@ -994,22 +995,31 @@ void KisDlgAnimationRenderer::slotDialogAccepted()
+ #include "KisDlgAnimationRenderer.h"
+ 
++#include <QDir>
+ #include <QStandardPaths>
+ #include <QPluginLoader>
+ #include <QJsonObject>
+@@ -32,6 +33,7 @@
+ #include <kis_config_widget.h>
+ #include <kis_signals_blocker.h>
+ #include <KisDocument.h>
++#include <KisStudioStorage.h>
+ #include <QHBoxLayout>
+ #include <kis_config.h>
+ #include <kis_file_name_requester.h>
+@@ -994,22 +996,31 @@ void KisDlgAnimationRenderer::slotDialogAccepted()
      m_imageDirectory.clear();
      m_videoFileName.clear();
  
