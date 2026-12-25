@@ -15,7 +15,7 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "51837928442"   # the "Android arm64" run whose APK to test
+  RUN_ID: "51853880668"   # the "Android arm64" run whose APK to test
   ANDROID_SERIAL: localhost:5555
 
 jobs:
@@ -102,6 +102,8 @@ jobs:
           adb shell screencap -p /sdcard/Pictures/my-paper.png   # something to import later
           adb shell input tap 1672 80       # Studio panel: paper and QuickShape
           sleep 6; shot 07-studio-panel
+          adb shell input swipe 1150 1500 1150 1212 1500  # past "Folder and export"
+          sleep 2; shot 07a-studio-panel-paper-section
           adb shell input swipe 1700 802 1150 802 800    # the other papers
           sleep 2; adb shell input swipe 1700 802 1150 802 800
           sleep 3; shot 07b-studio-panel-more-papers
