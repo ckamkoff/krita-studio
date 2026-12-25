@@ -19,3 +19,16 @@ in the same build, and a screen as large as the tablet's:
     STUDIO_TOUCH=1 QT_SCALE_FACTOR=2 KRITA_STUDIO_SELFTEST=/tmp/out \
       KRITA_STUDIO_SELFTEST_ONLY=touch KRITA_STUDIO_SELFTEST_BRUSHES=<folder of make_brushes.py> \
       xvfb-run -s "-screen 0 2960x1848x24" krita --nosplash
+
+The test `tools` checks the drawing tools made by `drawing-tools/make_tools.py`:
+every group is there, every tool paints, paint markers cover, alcohol markers
+build up only where strokes cross, and pencils follow the paper and the tilt.
+
+`draw` paints pictures from a list of strokes instead of testing. It is how the
+thumbnails and sample sheets in `drawing-tools/` are made:
+
+    drawing-tools/make_pictures.py thumbs jobs.json
+    KRITA_STUDIO_SELFTEST=/tmp/out KRITA_STUDIO_SELFTEST_ONLY=draw \
+      KRITA_STUDIO_SELFTEST_DRAW=$PWD/jobs.json xvfb-run krita --nosplash
+    drawing-tools/make_pictures.py adopt /tmp/out
+    drawing-tools/make_tools.py

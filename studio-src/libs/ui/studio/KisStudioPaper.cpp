@@ -248,6 +248,10 @@ void KisStudioPaper::applyToPreset(KisImageSP image, KisPaintOpPresetSP preset)
 
     KisPaintOpSettingsSP settings = preset->settings();
 
+    // Tools that bring their own surface, or none on purpose. Paint and ink
+    // also come with image tips, so the tip alone doesn't tell.
+    if (settings->getBool("Studio/OwnTexture", false)) return;
+
     // Order of KisTextureOptionData::TexturingMode, which lives in a plugin library
     enum Mode { Multiply = 0, Subtract = 1, Lightness = 2, Gradient = 3, Height = 12, LinearHeightPhotoshop = 15 };
 

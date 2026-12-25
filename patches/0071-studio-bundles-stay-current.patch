@@ -1,0 +1,76 @@
+From 6310a6ceec0747879982a73c065b6c4884095e73 Mon Sep 17 00:00:00 2001
+From: Krita Studio build <build@localhost>
+Date: Fri, 25 Dec 2026 18:42:47 +0000
+Subject: [PATCH 71/71] Krita Studio: keep our own brush bundles up to date
+
+Krita only copies bundles on first start and when its own version goes up,
+and never replaces one. Compare ours with the copy at every start.
+---
+ libs/resources/KisResourceLocator.cpp | 37 +++++++++++++++++++++++++++
+ 1 file changed, 37 insertions(+)
+
+diff --git a/libs/resources/KisResourceLocator.cpp b/libs/resources/KisResourceLocator.cpp
+index 6409af1..2010517 100644
+--- a/libs/resources/KisResourceLocator.cpp
++++ b/libs/resources/KisResourceLocator.cpp
+@@ -11,6 +11,7 @@
+ #include <QList>
+ #include <QDir>
+ #include <QDirIterator>
++#include <QSaveFile>
+ #include <QFileInfo>
+ #include <QMessageBox>
+ #include <QVersionNumber>
+@@ -91,6 +92,40 @@ KisResourceLocator::~KisResourceLocator()
+ {
+ }
+ 
++namespace {
++/**
++ * Krita Studio: Krita copies its bundles only when its own version number goes
++ * up, and never over an older copy. Our drawing tools change between builds of
++ * the same Krita version, so keep them in step with the app. Tools the user
++ * has changed are stored next to the bundle and aren't touched.
++ */
++void updateStudioBundles(const QString &resourceLocation, const QString &installationResourcesLocation)
++{
++    QDirIterator iter(installationResourcesLocation, {"Krita_Studio_*.bundle"}, QDir::Files, QDirIterator::Subdirectories);
++    while (iter.hasNext()) {
++        iter.next();
++        const QString target = resourceLocation + '/' + iter.fileName();
++        if (QFileInfo(iter.filePath()).absoluteFilePath() == QFileInfo(target).absoluteFilePath()) continue;
++
++        QFile shipped(iter.filePath());
++        if (!shipped.open(QFile::ReadOnly)) continue;
++        const QByteArray data = shipped.readAll();
++
++        QFile installed(target);
++        if (installed.open(QFile::ReadOnly)) {
++            if (installed.size() == data.size() && installed.readAll() == data) continue;
++            installed.close();
++        }
++
++        // never leaves half a file behind
++        QSaveFile file(target);
++        if (!file.open(QFile::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
++            qWarning() << "Could not update" << target << file.errorString();
++        }
++    }
++}
++}
++
+ KisResourceLocator::LocatorError KisResourceLocator::initialize(const QString &installationResourcesLocation)
+ {
+     InitializationStatus initializationStatus = InitializationStatus::Unknown;
+@@ -140,6 +175,8 @@ KisResourceLocator::LocatorError KisResourceLocator::initialize(const QString &i
+         initializationStatus = InitializationStatus::Initialized;
+     }
+ 
++    updateStudioBundles(d->resourceLocation, installationResourcesLocation);
++
+     if (!synchronizeDb()) {
+         return LocatorError::CannotSynchronizeDb;
+     }
+-- 
+2.43.0
+

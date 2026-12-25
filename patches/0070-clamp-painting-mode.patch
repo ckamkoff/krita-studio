@@ -1,0 +1,1481 @@
+From 708b8678e3e513d6268e4940786f53c0d46306c0 Mon Sep 17 00:00:00 2001
+From: Carsten Hartenfels <carsten.hartenfels@pm.me>
+Date: Fri, 25 Dec 2026 18:42:47 +0000
+Subject: [PATCH 70/71] Clamp painting mode (backport from Krita master)
+
+Opacity never builds up inside one stroke, and texture doesn't fill in.
+Krita Studio's paint markers and pencils use it. The setting is stored the
+same way as in Krita's development version (PaintOpAction=3).
+
+Backport of two commits by Carsten Hartenfels to KDE/krita, combined:
+aaf6b2d1ca60 "Implement Soft painting mode"
+21d261fed551 "Rename "Soft" paint mode to "Clamp"" (without the change of
+one explanatory text in the brush editor)
+Drop this patch when the pinned Krita version has them.
+---
+ benchmarks/kis_composition_benchmark.cpp      |  64 ++++++
+ benchmarks/kis_composition_benchmark.h        |   8 +
+ libs/image/kis_group_layer.cc                 |   1 +
+ libs/pigment/KoCompositeOpRegistry.cpp        |   1 +
+ libs/pigment/KoCompositeOpRegistry.h          |   1 +
+ .../benchmarks/KoCompositeOpsBenchmark.cpp    |   9 +
+ .../benchmarks/KoCompositeOpsBenchmark.h      |   1 +
+ .../pigment/colorspaces/KoAlphaColorSpace.cpp |   1 +
+ .../compositeops/KoCompositeOpAlphaDarken.h   |  45 ++++-
+ libs/pigment/compositeops/KoCompositeOps.h    |  22 ++
+ .../KoOptimizedCompositeOpAlphaDarken128.h    | 190 +++++++++++++-----
+ .../KoOptimizedCompositeOpAlphaDarken32.h     | 166 ++++++++++-----
+ .../KoOptimizedCompositeOpFactory.cpp         |  21 ++
+ .../KoOptimizedCompositeOpFactory.h           |   3 +
+ .../KoOptimizedCompositeOpFactoryPerArch.cpp  |  27 +++
+ .../KoOptimizedCompositeOpFactoryPerArch.h    |   9 +
+ ...imizedCompositeOpFactoryPerArch_Scalar.cpp |  27 +++
+ .../tests/TestCompositeOpInversion.cpp        |   4 +
+ libs/ui/tool/kis_resources_snapshot.cpp       |   2 +-
+ libs/ui/tool/kis_tool_utils.cpp               |   2 +-
+ .../libpaintop/KisPaintingModeOptionData.cpp  |  27 ++-
+ .../libpaintop/KisPaintingModeOptionData.h    |   3 +-
+ .../libpaintop/KisPaintingModeOptionModel.cpp |   9 +-
+ .../KisPaintingModeOptionWidget.cpp           |  16 +-
+ .../libpaintop/forms/wdgincremental.ui        |  84 ++++----
+ .../kis_brush_based_paintop_settings.cpp      |  12 ++
+ .../kis_brush_based_paintop_settings.h        |   1 +
+ 27 files changed, 605 insertions(+), 151 deletions(-)
+
+diff --git a/benchmarks/kis_composition_benchmark.cpp b/benchmarks/kis_composition_benchmark.cpp
+index 1411625..1e0ef63 100644
+--- a/benchmarks/kis_composition_benchmark.cpp
++++ b/benchmarks/kis_composition_benchmark.cpp
+@@ -797,6 +797,54 @@ void KisCompositionBenchmark::compareRgbU16AlphaDarkenOps()
+     delete opAct;
+ }
+ 
++void KisCompositionBenchmark::compareAlphaDarkenClampOps()
++{
++    const KoColorSpace *cs = KoColorSpaceRegistry::instance()->rgb8();
++    KoCompositeOp *opAct = KoOptimizedCompositeOpFactory::createAlphaDarkenClampOp32(cs);
++    KoCompositeOp *opExp = new KoCompositeOpAlphaDarken<KoBgrU8Traits, KoAlphaDarkenParamsWrapperCreamy, false>(cs);
++
++    QVERIFY(compareTwoOps(true, opAct, opExp));
++
++    delete opExp;
++    delete opAct;
++}
++
++void KisCompositionBenchmark::compareRgbF32AlphaDarkenClampOps()
++{
++    const KoColorSpace *cs = KoColorSpaceRegistry::instance()->colorSpace("RGBA", "F32", "");
++    KoCompositeOp *opAct = KoOptimizedCompositeOpFactory::createAlphaDarkenClampOp128(cs);
++    KoCompositeOp *opExp = new KoCompositeOpAlphaDarken<KoRgbF32Traits, KoAlphaDarkenParamsWrapperCreamy, false>(cs);
++
++    QVERIFY(compareTwoOps(true, opAct, opExp));
++
++    delete opExp;
++    delete opAct;
++}
++
++void KisCompositionBenchmark::compareAlphaDarkenClampOpsNoMask()
++{
++    const KoColorSpace *cs = KoColorSpaceRegistry::instance()->rgb8();
++    KoCompositeOp *opAct = KoOptimizedCompositeOpFactory::createAlphaDarkenClampOp32(cs);
++    KoCompositeOp *opExp = new KoCompositeOpAlphaDarken<KoBgrU8Traits, KoAlphaDarkenParamsWrapperCreamy, false>(cs);
++
++    QVERIFY(compareTwoOps(false, opAct, opExp));
++
++    delete opExp;
++    delete opAct;
++}
++
++void KisCompositionBenchmark::compareRgbU16AlphaDarkenClampOps()
++{
++    const KoColorSpace *cs = KoColorSpaceRegistry::instance()->rgb16();
++    KoCompositeOp *opAct = KoOptimizedCompositeOpFactory::createAlphaDarkenClampOpU64(cs);
++    KoCompositeOp *opExp = new KoCompositeOpAlphaDarken<KoRgbU16Traits, KoAlphaDarkenParamsWrapperCreamy, false>(cs);
++
++    QVERIFY(compareTwoOps(true, opAct, opExp));
++
++    delete opExp;
++    delete opAct;
++}
++
+ void KisCompositionBenchmark::compareOverOps()
+ {
+     const KoColorSpace *cs = KoColorSpaceRegistry::instance()->rgb8();
+@@ -901,6 +949,22 @@ void KisCompositionBenchmark::testRgb8CompositeAlphaDarkenOptimized()
+     delete op;
+ }
+ 
++void KisCompositionBenchmark::testRgb8CompositeAlphaDarkenClampLegacy()
++{
++    const KoColorSpace *cs = KoColorSpaceRegistry::instance()->rgb8();
++    KoCompositeOp *op = new KoCompositeOpAlphaDarken<KoBgrU8Traits, KoAlphaDarkenParamsWrapperCreamy, false>(cs);
++    benchmarkCompositeOp(op, "Legacy");
++    delete op;
++}
++
++void KisCompositionBenchmark::testRgb8CompositeAlphaDarkenClampOptimized()
++{
++    const KoColorSpace *cs = KoColorSpaceRegistry::instance()->rgb8();
++    KoCompositeOp *op = KoOptimizedCompositeOpFactory::createAlphaDarkenClampOp32(cs);
++    benchmarkCompositeOp(op, "Optimized");
++    delete op;
++}
++
+ void KisCompositionBenchmark::testRgb8CompositeOverLegacy()
+ {
+     const KoColorSpace *cs = KoColorSpaceRegistry::instance()->rgb8();
+diff --git a/benchmarks/kis_composition_benchmark.h b/benchmarks/kis_composition_benchmark.h
+index 021f186..ae13a78 100644
+--- a/benchmarks/kis_composition_benchmark.h
++++ b/benchmarks/kis_composition_benchmark.h
+@@ -38,6 +38,11 @@ private Q_SLOTS:
+     void compareRgbU16AlphaDarkenOps();
+     void compareRgbF32AlphaDarkenOps();
+ 
++    void compareAlphaDarkenClampOps();
++    void compareAlphaDarkenClampOpsNoMask();
++    void compareRgbU16AlphaDarkenClampOps();
++    void compareRgbF32AlphaDarkenClampOps();
++
+     void compareOverOps();
+     void compareOverOpsNoMask();
+     void compareRgbU16OverOps();
+@@ -50,6 +55,9 @@ private Q_SLOTS:
+     void testRgb8CompositeAlphaDarkenLegacy();
+     void testRgb8CompositeAlphaDarkenOptimized();
+ 
++    void testRgb8CompositeAlphaDarkenClampLegacy();
++    void testRgb8CompositeAlphaDarkenClampOptimized();
++
+     void testRgb8CompositeOverLegacy();
+     void testRgb8CompositeOverOptimized();
+ 
+diff --git a/libs/image/kis_group_layer.cc b/libs/image/kis_group_layer.cc
+index 6f498f2..ca3aab8 100644
+--- a/libs/image/kis_group_layer.cc
++++ b/libs/image/kis_group_layer.cc
+@@ -239,6 +239,7 @@ KisPaintDeviceSP KisGroupLayer::tryObligeChild() const
+                 child->visible() &&
+                 (child->compositeOpId() == COMPOSITE_OVER ||
+                  child->compositeOpId() == COMPOSITE_ALPHA_DARKEN ||
++                 child->compositeOpId() == COMPOSITE_ALPHA_DARKEN_CLAMP ||
+                  child->compositeOpId() == COMPOSITE_COPY) &&
+                 child->opacity() == OPACITY_OPAQUE_U8 &&
+                 *projection->colorSpace() == *colorSpace() &&
+diff --git a/libs/pigment/KoCompositeOpRegistry.cpp b/libs/pigment/KoCompositeOpRegistry.cpp
+index 852ee73..e667bfa 100644
+--- a/libs/pigment/KoCompositeOpRegistry.cpp
++++ b/libs/pigment/KoCompositeOpRegistry.cpp
+@@ -115,6 +115,7 @@ KoCompositeOpRegistry::KoCompositeOpRegistry()
+     m_map.insert(m_categories[6], KoID(COMPOSITE_LAMBERT_LIGHTING_GAMMA_2_2, i18nc("Blending mode - Lambert Lighting (Gamma 2.2)", "Lambert Lighting (Gamma 2.2)")));
+     m_map.insert(m_categories[6], KoID(COMPOSITE_ERASE           ,  i18nc("Blending mode - Erase", "Erase")));
+     m_map.insert(m_categories[6], KoID(COMPOSITE_ALPHA_DARKEN    ,  i18nc("Blending mode - Alpha Darken", "Alpha Darken")));
++    m_map.insert(m_categories[6], KoID(COMPOSITE_ALPHA_DARKEN_CLAMP, i18nc("Blending mode - Alpha Darken Clamp", "Alpha Darken Clamp")));
+     m_map.insert(m_categories[6], KoID(COMPOSITE_MARKER          ,  i18nc("Blending mode - Marker", "Marker")));
+     m_map.insert(m_categories[6], KoID(COMPOSITE_HARD_MIX        ,  i18nc("Blending mode - Hard Mix", "Hard Mix")));
+     m_map.insert(m_categories[6], KoID(COMPOSITE_HARD_MIX_HDR    ,  i18nc("Blending mode - Hard Mix HDR", "Hard Mix HDR")));
+diff --git a/libs/pigment/KoCompositeOpRegistry.h b/libs/pigment/KoCompositeOpRegistry.h
+index 403bf7a..f312d9c 100644
+--- a/libs/pigment/KoCompositeOpRegistry.h
++++ b/libs/pigment/KoCompositeOpRegistry.h
+@@ -24,6 +24,7 @@ const QString COMPOSITE_ERASE        = "erase";
+ const QString COMPOSITE_IN           = "in";
+ const QString COMPOSITE_OUT          = "out";
+ const QString COMPOSITE_ALPHA_DARKEN = "alphadarken";
++const QString COMPOSITE_ALPHA_DARKEN_CLAMP = "alphadarkensoft";
+ const QString COMPOSITE_DESTINATION_IN = "destination-in";
+ const QString COMPOSITE_DESTINATION_ATOP = "destination-atop";
+ 
+diff --git a/libs/pigment/benchmarks/KoCompositeOpsBenchmark.cpp b/libs/pigment/benchmarks/KoCompositeOpsBenchmark.cpp
+index 25a048d..98b3604 100644
+--- a/libs/pigment/benchmarks/KoCompositeOpsBenchmark.cpp
++++ b/libs/pigment/benchmarks/KoCompositeOpsBenchmark.cpp
+@@ -99,4 +99,13 @@ void KoCompositeOpsBenchmark::benchmarkCompositeAlphaDarkenCreamy()
+ }
+ 
+ 
++void KoCompositeOpsBenchmark::benchmarkCompositeAlphaDarkenClamp()
++{
++    KoCompositeOp *compositeOp = KoOptimizedCompositeOpFactory::createAlphaDarkenClampOp32(KoColorSpaceRegistry::instance()->rgb8());
++    QBENCHMARK{
++        COMPOSITE_BENCHMARK
++    }
++}
++
++
+ QTEST_GUILESS_MAIN(KoCompositeOpsBenchmark)
+diff --git a/libs/pigment/benchmarks/KoCompositeOpsBenchmark.h b/libs/pigment/benchmarks/KoCompositeOpsBenchmark.h
+index 2ef7078..96cb6d5 100644
+--- a/libs/pigment/benchmarks/KoCompositeOpsBenchmark.h
++++ b/libs/pigment/benchmarks/KoCompositeOpsBenchmark.h
+@@ -21,6 +21,7 @@ private Q_SLOTS:
+     void benchmarkCompositeOver();
+     void benchmarkCompositeAlphaDarkenHard();
+     void benchmarkCompositeAlphaDarkenCreamy();
++    void benchmarkCompositeAlphaDarkenClamp();
+ 
+ private:
+     quint8 * m_dstBuffer;
+diff --git a/libs/pigment/colorspaces/KoAlphaColorSpace.cpp b/libs/pigment/colorspaces/KoAlphaColorSpace.cpp
+index 202d08d..01ecd0f 100644
+--- a/libs/pigment/colorspaces/KoAlphaColorSpace.cpp
++++ b/libs/pigment/colorspaces/KoAlphaColorSpace.cpp
+@@ -82,6 +82,7 @@ KoAlphaColorSpaceImpl<_CSTrait>::KoAlphaColorSpaceImpl()
+     this->addCompositeOp(new KoCompositeOpErase<_CSTrait>(this));
+     this->addCompositeOp(new KoCompositeOpCopy2<_CSTrait>(this));
+     this->addCompositeOp(createAlphaDarkenCompositeOp<_CSTrait>(this));
++    this->addCompositeOp(createAlphaDarkenClampCompositeOp<_CSTrait>(this));
+     this->addCompositeOp(new AlphaColorSpaceMultiplyOp<_CSTrait>(this));
+ }
+ 
+diff --git a/libs/pigment/compositeops/KoCompositeOpAlphaDarken.h b/libs/pigment/compositeops/KoCompositeOpAlphaDarken.h
+index e3ca05c..19ef483 100644
+--- a/libs/pigment/compositeops/KoCompositeOpAlphaDarken.h
++++ b/libs/pigment/compositeops/KoCompositeOpAlphaDarken.h
+@@ -1,6 +1,7 @@
+ /*
+  * SPDX-FileCopyrightText: 2006 Cyrille Berger <cberger@cberger.net>
+  * SPDX-FileCopyrightText: 2011 Silvio Heinrich <plassy@web.de>
++ * SPDX-FileCopyrightText: 2026 Carsten Hartenfels <carsten.hartenfels@pm.me>
+  *
+  * SPDX-License-Identifier: LGPL-2.0-or-later
+  */
+@@ -15,7 +16,7 @@
+ /**
+  * A template version of the alphadarken composite operation to use in colorspaces
+  */
+-template<class Traits, class ParamsWrapper>
++template<class Traits, class ParamsWrapper, bool wash = true>
+ class KoCompositeOpAlphaDarken: public KoCompositeOp
+ {
+     typedef typename Traits::channels_type channels_type;
+@@ -25,7 +26,7 @@ class KoCompositeOpAlphaDarken: public KoCompositeOp
+ 
+ public:
+     KoCompositeOpAlphaDarken(const KoColorSpace* cs):
+-        KoCompositeOp(cs, COMPOSITE_ALPHA_DARKEN, KoCompositeOp::categoryMix()) { }
++        KoCompositeOp(cs, wash ? COMPOSITE_ALPHA_DARKEN : COMPOSITE_ALPHA_DARKEN_CLAMP, KoCompositeOp::categoryMix()) { }
+ 
+     using KoCompositeOp::composite;
+ 
+@@ -77,7 +78,11 @@ public:
+                 }
+ 
+                 if(alpha_pos != -1) {
+-                    dst[alpha_pos] = calculateAlpha(params, paramsWrapper, flow, opacity, srcAlpha, dstAlpha, mskAlpha);
++                    if constexpr (wash) {
++                        dst[alpha_pos] = calculateAlpha(params, paramsWrapper, flow, opacity, srcAlpha, dstAlpha, mskAlpha);
++                    } else {
++                        dst[alpha_pos] = calculateClampAlpha(params, paramsWrapper, flow, opacity, srcAlpha, dstAlpha, mskAlpha);
++                    }
+                 }
+ 
+                 src += srcInc;
+@@ -137,6 +142,40 @@ public:
+             return lerp(zeroFlowAlpha, fullFlowAlpha, flow);
+         }
+     }
++
++    static channels_type calculateClampAlpha(const KoCompositeOp::ParameterInfo &params,
++                                            const ParamsWrapper &paramsWrapper,
++                                            channels_type flow,
++                                            channels_type opacity,
++                                            channels_type srcAlpha,
++                                            channels_type dstAlpha,
++                                            channels_type mskAlpha)
++    {
++        using namespace Arithmetic;
++
++        /**
++         * Soft paint mode is per-pixel instead of per-stroke. Since it has no
++         * legacy brushes like wash, it effectively always uses "creamy" flow.
++         */
++        channels_type averageOpacity = scale<channels_type>(paramsWrapper.averageOpacity);
++        channels_type fullFlowAlpha = srcAlpha;
++
++        if (averageOpacity > opacity) {
++            channels_type ceilingAlpha = mul(mskAlpha, averageOpacity);
++            if (ceilingAlpha > dstAlpha && ceilingAlpha != zeroValue<channels_type>()) {
++                channels_type reverseBlend = KoColorSpaceMaths<channels_type>::divide(dstAlpha, ceilingAlpha);
++                fullFlowAlpha = lerp(srcAlpha, ceilingAlpha, reverseBlend);
++            }
++        }
++
++        if (fullFlowAlpha <= dstAlpha) {
++            return dstAlpha;
++        } else if (params.flow == 1.0f) {
++            return fullFlowAlpha;
++        } else {
++            return lerp(dstAlpha, fullFlowAlpha, flow);
++        }
++    }
+ };
+ 
+ #endif // KOCOMPOSITEOPALPHADARKEN_H_
+diff --git a/libs/pigment/compositeops/KoCompositeOps.h b/libs/pigment/compositeops/KoCompositeOps.h
+index 3b3e25a..e3f78e8 100644
+--- a/libs/pigment/compositeops/KoCompositeOps.h
++++ b/libs/pigment/compositeops/KoCompositeOps.h
+@@ -50,6 +50,9 @@ struct OptimizedOpsSelector
+             return new KoCompositeOpAlphaDarken<Traits, KoAlphaDarkenParamsWrapperHard>(cs);
+         }
+     }
++    static KoCompositeOp* createAlphaDarkenClampOp(const KoColorSpace *cs) {
++        return new KoCompositeOpAlphaDarken<Traits, KoAlphaDarkenParamsWrapperCreamy, false>(cs);
++    }
+     static KoCompositeOp* createOverOp(const KoColorSpace *cs) {
+         return new KoCompositeOpOver<Traits>(cs);
+     }
+@@ -67,6 +70,9 @@ struct OptimizedOpsSelector<KoBgrU8Traits>
+             KoOptimizedCompositeOpFactory::createAlphaDarkenOpCreamy32(cs) :
+             KoOptimizedCompositeOpFactory::createAlphaDarkenOpHard32(cs);
+     }
++    static KoCompositeOp* createAlphaDarkenClampOp(const KoColorSpace *cs) {
++        return KoOptimizedCompositeOpFactory::createAlphaDarkenClampOp32(cs);
++    }
+     static KoCompositeOp* createOverOp(const KoColorSpace *cs) {
+         return KoOptimizedCompositeOpFactory::createOverOp32(cs);
+     }
+@@ -84,6 +90,9 @@ struct OptimizedOpsSelector<KoLabU8Traits>
+             KoOptimizedCompositeOpFactory::createAlphaDarkenOpCreamy32(cs) :
+             KoOptimizedCompositeOpFactory::createAlphaDarkenOpHard32(cs);
+     }
++    static KoCompositeOp* createAlphaDarkenClampOp(const KoColorSpace *cs) {
++        return KoOptimizedCompositeOpFactory::createAlphaDarkenClampOp32(cs);
++    }
+     static KoCompositeOp* createOverOp(const KoColorSpace *cs) {
+         return KoOptimizedCompositeOpFactory::createOverOp32(cs);
+     }
+@@ -101,6 +110,9 @@ struct OptimizedOpsSelector<KoRgbF32Traits>
+             KoOptimizedCompositeOpFactory::createAlphaDarkenOpHard128(cs);
+ 
+     }
++    static KoCompositeOp* createAlphaDarkenClampOp(const KoColorSpace *cs) {
++        return KoOptimizedCompositeOpFactory::createAlphaDarkenClampOp128(cs);
++    }
+     static KoCompositeOp* createOverOp(const KoColorSpace *cs) {
+         return KoOptimizedCompositeOpFactory::createOverOp128(cs);
+     }
+@@ -118,6 +130,9 @@ struct OptimizedOpsSelector<KoBgrU16Traits>
+             KoOptimizedCompositeOpFactory::createAlphaDarkenOpHardU64(cs);
+ 
+     }
++    static KoCompositeOp* createAlphaDarkenClampOp(const KoColorSpace *cs) {
++        return KoOptimizedCompositeOpFactory::createAlphaDarkenClampOpU64(cs);
++    }
+     static KoCompositeOp* createOverOp(const KoColorSpace *cs) {
+         return KoOptimizedCompositeOpFactory::createOverOpU64(cs);
+     }
+@@ -216,6 +231,7 @@ struct AddGeneralOps<Traits, true>
+          add<CFPenumbraB<Arg>      >(cs, COMPOSITE_PENUMBRAB     , KoCompositeOp::categoryMix());
+          add<&cfPenumbraC<Arg>     >(cs, COMPOSITE_PENUMBRAC     , KoCompositeOp::categoryMix());
+          add<&cfPenumbraD<Arg>     >(cs, COMPOSITE_PENUMBRAD     , KoCompositeOp::categoryMix());
++         cs->addCompositeOp(OptimizedOpsSelector<Traits>::createAlphaDarkenClampOp(cs));
+          cs->addCompositeOp(new KoCompositeOpMarker<Traits>(cs));
+ 
+          add<&cfScreen<Arg>      >(cs, COMPOSITE_SCREEN      , KoCompositeOp::categoryLight());
+@@ -453,4 +469,10 @@ KoCompositeOp* createAlphaDarkenCompositeOp(const KoColorSpace *cs)
+     return _Private::OptimizedOpsSelector<_Traits_>::createAlphaDarkenOp(cs);
+ }
+ 
++template<class _Traits_>
++KoCompositeOp* createAlphaDarkenClampCompositeOp(const KoColorSpace *cs)
++{
++    return _Private::OptimizedOpsSelector<_Traits_>::createAlphaDarkenClampOp(cs);
++}
++
+ #endif
+diff --git a/libs/pigment/compositeops/KoOptimizedCompositeOpAlphaDarken128.h b/libs/pigment/compositeops/KoOptimizedCompositeOpAlphaDarken128.h
+index 5a47bdc..7372b12 100644
+--- a/libs/pigment/compositeops/KoOptimizedCompositeOpAlphaDarken128.h
++++ b/libs/pigment/compositeops/KoOptimizedCompositeOpAlphaDarken128.h
+@@ -1,6 +1,7 @@
+ /*
+  * SPDX-FileCopyrightText: 2016 Thorsten Zachmann <zachmann@kde.org>
+  * SPDX-FileCopyrightText: 2022 L. E. Segovia <amy@amyspark.me>
++ * SPDX-FileCopyrightText: 2026 Carsten Hartenfels <carsten.hartenfels@pm.me>
+  *
+  * SPDX-License-Identifier: LGPL-2.0-or-later
+  */
+@@ -13,7 +14,7 @@
+ #include "KoStreamedMath.h"
+ #include "KoAlphaDarkenParamsWrapper.h"
+ 
+-template<typename channels_type, typename ParamsWrapperT>
++template<typename channels_type, typename ParamsWrapperT, bool wash = true>
+ struct AlphaDarkenCompositor128 {
+     using ParamsWrapper = ParamsWrapperT;
+ 
+@@ -99,34 +100,66 @@ struct AlphaDarkenCompositor128 {
+             dst_c3 = src_c3;
+         }
+ 
+-        const float_v fullFlowAlpha = [&]() {
++        if constexpr (wash) {
++            const float_v fullFlowAlpha = [&]() {
++                if (oparams.averageOpacity > opacity) {
++                    const float_v average_opacity_vec(oparams.averageOpacity);
++                    const float_m fullFlowAlpha_mask = average_opacity_vec > dst_alpha;
++                    return xsimd::select(fullFlowAlpha_mask,
++                                    (average_opacity_vec - src_alpha)
++                                            * (dst_alpha / average_opacity_vec)
++                                        + src_alpha,
++                                    dst_alpha);
++                } else {
++                    const float_m fullFlowAlpha_mask = opacity_vec > dst_alpha;
++                    return xsimd::select(
++                        fullFlowAlpha_mask,
++                        (opacity_vec - dst_alpha) * msk_norm_alpha + dst_alpha,
++                        dst_alpha);
++                }
++            }();
++
++            dst_alpha = [&]() {
++                if (oparams.flow == 1.0) {
++                    return fullFlowAlpha;
++                }
++                else {
++                    const float_v zeroFlowAlpha = ParamsWrapper::calculateZeroFlowAlpha(src_alpha, dst_alpha);
++                    const float_v flow_norm_vec(oparams.flow);
++                    return (fullFlowAlpha - zeroFlowAlpha) * flow_norm_vec + zeroFlowAlpha;
++                }
++            }();
++        } else {
++            // Soft paint mode. Always uses "creamy" flow.
++            float_v fullFlowAlpha = src_alpha;
++
+             if (oparams.averageOpacity > opacity) {
+-                const float_v average_opacity_vec(oparams.averageOpacity);
+-                const float_m fullFlowAlpha_mask = average_opacity_vec > dst_alpha;
+-                return xsimd::select(fullFlowAlpha_mask,
+-                                (average_opacity_vec - src_alpha)
+-                                        * (dst_alpha / average_opacity_vec)
+-                                    + src_alpha,
+-                                dst_alpha);
+-            } else {
+-                const float_m fullFlowAlpha_mask = opacity_vec > dst_alpha;
+-                return xsimd::select(
+-                    fullFlowAlpha_mask,
+-                    (opacity_vec - dst_alpha) * msk_norm_alpha + dst_alpha,
+-                    dst_alpha);
++                float_v averageOpacityVec(oparams.averageOpacity);
++                float_v ceilingAlpha = msk_norm_alpha * averageOpacityVec;
++                float_m ceilingMask = ceilingAlpha > dst_alpha;
++
++                if (!xsimd::none(ceilingMask)) {
++                    float_v safeCeiling = xsimd::select(ceilingMask, ceilingAlpha, float_v(1.0f));
++                    float_v reverseBlend = dst_alpha / safeCeiling;
++                    float_v opt1 = (ceilingAlpha - src_alpha) * reverseBlend + src_alpha;
++                    fullFlowAlpha = xsimd::select(ceilingMask, opt1, src_alpha);
++                }
+             }
+-        }();
+ 
+-        dst_alpha = [&]() {
+-            if (oparams.flow == 1.0) {
+-                return fullFlowAlpha;
++            float_m updateMask = fullFlowAlpha > dst_alpha;
++            if (!xsimd::none(updateMask)) {
++                dst_alpha = [&]() {
++                    float flow = oparams.flow;
++                    if (flow == 1.0f) {
++                        return xsimd::select(updateMask, fullFlowAlpha, dst_alpha);
++                    } else {
++                        float_v flowNormVec(flow);
++                        float_v lerped = (fullFlowAlpha - dst_alpha) * flowNormVec + dst_alpha;
++                        return xsimd::select(updateMask, lerped, dst_alpha);
++                    }
++                }();
+             }
+-            else {
+-                const float_v zeroFlowAlpha = ParamsWrapper::calculateZeroFlowAlpha(src_alpha, dst_alpha);
+-                const float_v flow_norm_vec(oparams.flow);
+-                return (fullFlowAlpha - zeroFlowAlpha) * flow_norm_vec + zeroFlowAlpha;
+-            }
+-        }();
++        }
+ 
+         dataWrapper.write(dst, dst_c1, dst_c2, dst_c3, dst_alpha);
+     }
+@@ -160,33 +193,66 @@ struct AlphaDarkenCompositor128 {
+             dst[1] = PixelWrapper<channels_type, _impl>::lerpMixedUintFloat(dst[1], src[1], srcAlphaNorm);
+             dst[2] = PixelWrapper<channels_type, _impl>::lerpMixedUintFloat(dst[2], src[2], srcAlphaNorm);
+         } else {
+-            const auto *s = reinterpret_cast<const Pixel*>(src);
+-            auto *d = reinterpret_cast<Pixel*>(dst);
+-            *d = *s;
++            if constexpr (wash) {
++                const auto *s = reinterpret_cast<const Pixel*>(src);
++                auto *d = reinterpret_cast<Pixel*>(dst);
++                *d = *s;
++            } else {
++                dst[0] = src[0];
++                dst[1] = src[1];
++                dst[2] = src[2];
++            }
+         }
+ 
+-        const float flow = oparams.flow;
+-        const float averageOpacity = oparams.averageOpacity;
++        if constexpr (wash) {
++            const float flow = oparams.flow;
++            const float averageOpacity = oparams.averageOpacity;
++
++            const float fullFlowAlpha = [&]() {
++                if (averageOpacity > opacity) {
++                    return averageOpacity > dstAlphaNorm ? lerp(srcAlphaNorm, averageOpacity, dstAlphaNorm / averageOpacity) : dstAlphaNorm;
++                } else {
++                    return opacity > dstAlphaNorm ? lerp(dstAlphaNorm, opacity, mskAlphaNorm) : dstAlphaNorm;
++                }
++            }();
++
++            dstAlphaNorm = [&]() {
++                if (flow == 1.0f) {
++                    return fullFlowAlpha;
++                } else {
++                    const float zeroFlowAlpha = ParamsWrapper::calculateZeroFlowAlpha(srcAlphaNorm, dstAlphaNorm);
++                    return lerp(zeroFlowAlpha, fullFlowAlpha, flow);
++                }
++            }();
++
++            PixelWrapper<channels_type, _impl>::denormalizeAlpha(dstAlphaNorm);
++            dst[alpha_pos] = PixelWrapper<channels_type, _impl>::roundFloatToUint(dstAlphaNorm);
++        } else {
++            // Soft paint mode. Always uses "creamy" flow.
++            float averageOpacity = oparams.averageOpacity;
++            float fullFlowAlpha = srcAlphaNorm;
+ 
+-        const float fullFlowAlpha = [&]() {
+             if (averageOpacity > opacity) {
+-                return averageOpacity > dstAlphaNorm ? lerp(srcAlphaNorm, averageOpacity, dstAlphaNorm / averageOpacity) : dstAlphaNorm;
+-            } else {
+-                return opacity > dstAlphaNorm ? lerp(dstAlphaNorm, opacity, mskAlphaNorm) : dstAlphaNorm;
++                float ceilingAlpha = mskAlphaNorm * averageOpacity;
++                if (ceilingAlpha > dstAlphaNorm) {
++                    fullFlowAlpha = lerp(srcAlphaNorm, ceilingAlpha, dstAlphaNorm / ceilingAlpha);
++                }
+             }
+-        }();
+ 
+-        dstAlphaNorm = [&]() {
+-            if (flow == 1.0f) {
+-                return fullFlowAlpha;
+-            } else {
+-                const float zeroFlowAlpha = ParamsWrapper::calculateZeroFlowAlpha(srcAlphaNorm, dstAlphaNorm);
+-                return lerp(zeroFlowAlpha, fullFlowAlpha, flow);
++            if (fullFlowAlpha > dstAlphaNorm) {
++                float flow = oparams.flow;
++                dstAlphaNorm = [&]() {
++                    if (flow == 1.0f) {
++                        return fullFlowAlpha;
++                    } else {
++                        return lerp(dstAlphaNorm, fullFlowAlpha, flow);
++                    }
++                }();
++
++                PixelWrapper<channels_type, _impl>::denormalizeAlpha(dstAlphaNorm);
++                dst[alpha_pos] = PixelWrapper<channels_type, _impl>::roundFloatToUint(dstAlphaNorm);
+             }
+-        }();
+-
+-        PixelWrapper<channels_type, _impl>::denormalizeAlpha(dstAlphaNorm);
+-        dst[alpha_pos] = PixelWrapper<channels_type, _impl>::roundFloatToUint(dstAlphaNorm);
++        }
+     }
+ };
+ 
+@@ -195,21 +261,21 @@ struct AlphaDarkenCompositor128 {
+  * colorspaces with alpha channel placed at the last byte of
+  * the pixel: C1_C2_C3_A.
+  */
+-template<typename _impl, typename ParamsWrapper>
++template<typename _impl, typename ParamsWrapper, bool wash = true>
+ class KoOptimizedCompositeOpAlphaDarken128Impl : public KoCompositeOp
+ {
+ public:
+     KoOptimizedCompositeOpAlphaDarken128Impl(const KoColorSpace* cs)
+-        : KoCompositeOp(cs, COMPOSITE_ALPHA_DARKEN, KoCompositeOp::categoryMix()) {}
++        : KoCompositeOp(cs, wash ? COMPOSITE_ALPHA_DARKEN : COMPOSITE_ALPHA_DARKEN_CLAMP, KoCompositeOp::categoryMix()) {}
+ 
+     using KoCompositeOp::composite;
+ 
+     void composite(const KoCompositeOp::ParameterInfo& params) const override
+     {
+         if(params.maskRowStart) {
+-            KoStreamedMath<_impl>::template genericComposite128<true, true, AlphaDarkenCompositor128<float, ParamsWrapper> >(params);
++            KoStreamedMath<_impl>::template genericComposite128<true, true, AlphaDarkenCompositor128<float, ParamsWrapper, wash> >(params);
+         } else {
+-            KoStreamedMath<_impl>::template genericComposite128<false, true, AlphaDarkenCompositor128<float, ParamsWrapper> >(params);
++            KoStreamedMath<_impl>::template genericComposite128<false, true, AlphaDarkenCompositor128<float, ParamsWrapper, wash> >(params);
+         }
+     }
+ };
+@@ -232,21 +298,30 @@ public:
+         : KoOptimizedCompositeOpAlphaDarken128Impl<_impl, KoAlphaDarkenParamsWrapperCreamy>(cs) {}
+ };
+ 
+-template<typename _impl, typename ParamsWrapper>
++template<typename _impl>
++class KoOptimizedCompositeOpAlphaDarkenClamp128
++    : public KoOptimizedCompositeOpAlphaDarken128Impl<_impl, KoAlphaDarkenParamsWrapperCreamy, false>
++{
++public:
++    KoOptimizedCompositeOpAlphaDarkenClamp128(const KoColorSpace* cs)
++        : KoOptimizedCompositeOpAlphaDarken128Impl<_impl, KoAlphaDarkenParamsWrapperCreamy, false>(cs) {}
++};
++
++template<typename _impl, typename ParamsWrapper, bool wash = true>
+ class KoOptimizedCompositeOpAlphaDarkenU64Impl : public KoCompositeOp
+ {
+ public:
+     KoOptimizedCompositeOpAlphaDarkenU64Impl(const KoColorSpace* cs)
+-        : KoCompositeOp(cs, COMPOSITE_ALPHA_DARKEN, KoCompositeOp::categoryMix()) {}
++        : KoCompositeOp(cs, wash ? COMPOSITE_ALPHA_DARKEN : COMPOSITE_ALPHA_DARKEN_CLAMP, KoCompositeOp::categoryMix()) {}
+ 
+     using KoCompositeOp::composite;
+ 
+     void composite(const KoCompositeOp::ParameterInfo& params) const override
+     {
+         if(params.maskRowStart) {
+-            KoStreamedMath<_impl>::template genericComposite64<true, true, AlphaDarkenCompositor128<quint16, ParamsWrapper> >(params);
++            KoStreamedMath<_impl>::template genericComposite64<true, true, AlphaDarkenCompositor128<quint16, ParamsWrapper, wash> >(params);
+         } else {
+-            KoStreamedMath<_impl>::template genericComposite64<false, true, AlphaDarkenCompositor128<quint16, ParamsWrapper> >(params);
++            KoStreamedMath<_impl>::template genericComposite64<false, true, AlphaDarkenCompositor128<quint16, ParamsWrapper, wash> >(params);
+         }
+     }
+ };
+@@ -269,5 +344,14 @@ public:
+         : KoOptimizedCompositeOpAlphaDarkenU64Impl<_impl, KoAlphaDarkenParamsWrapperCreamy>(cs) {}
+ };
+ 
++template<typename _impl>
++class KoOptimizedCompositeOpAlphaDarkenClampU64
++    : public KoOptimizedCompositeOpAlphaDarkenU64Impl<_impl, KoAlphaDarkenParamsWrapperCreamy, false>
++{
++public:
++    KoOptimizedCompositeOpAlphaDarkenClampU64(const KoColorSpace* cs)
++        : KoOptimizedCompositeOpAlphaDarkenU64Impl<_impl, KoAlphaDarkenParamsWrapperCreamy, false>(cs) {}
++};
++
+ 
+ #endif // KOOPTIMIZEDCOMPOSITEOPALPHADARKEN128_H
+diff --git a/libs/pigment/compositeops/KoOptimizedCompositeOpAlphaDarken32.h b/libs/pigment/compositeops/KoOptimizedCompositeOpAlphaDarken32.h
+index e8a74d8..e6d32ee 100644
+--- a/libs/pigment/compositeops/KoOptimizedCompositeOpAlphaDarken32.h
++++ b/libs/pigment/compositeops/KoOptimizedCompositeOpAlphaDarken32.h
+@@ -2,6 +2,7 @@
+  * SPDX-FileCopyrightText: 2006 Cyrille Berger <cberger@cberger.net>
+  * SPDX-FileCopyrightText: 2011 Silvio Heinrich <plassy@web.de>
+  *  SPDX-FileCopyrightText: 2022 L. E. Segovia <amy@amyspark.me>
++ * SPDX-FileCopyrightText: 2026 Carsten Hartenfels <carsten.hartenfels@pm.me>
+  *
+  * SPDX-License-Identifier: LGPL-2.0-or-later
+  */
+@@ -14,7 +15,7 @@
+ #include "KoStreamedMath.h"
+ #include "KoAlphaDarkenParamsWrapper.h"
+ 
+-template<typename channels_type, typename pixel_type, typename ParamsWrapperT>
++template<typename channels_type, typename pixel_type, typename ParamsWrapperT, bool wash = true>
+ struct AlphaDarkenCompositor32 {
+     using ParamsWrapper = ParamsWrapperT;
+ 
+@@ -112,37 +113,68 @@ struct AlphaDarkenCompositor32 {
+             dst_c3 = xsimd::select(empty_dst_pixels_mask, src_c3, dst_blend * (src_c3 - dst_c3) + dst_c3);
+         }
+ 
+-        const float_v fullFlowAlpha = [&]() {
+-            if (oparams.averageOpacity > opacity) {
+-                const float_m fullFlowAlpha_mask = average_opacity_vec > dst_alpha;
+-
+-                if (xsimd::none(fullFlowAlpha_mask)) {
+-                    return dst_alpha;
++        if constexpr (wash) {
++            const float_v fullFlowAlpha = [&]() {
++                if (oparams.averageOpacity > opacity) {
++                    const float_m fullFlowAlpha_mask = average_opacity_vec > dst_alpha;
++
++                    if (xsimd::none(fullFlowAlpha_mask)) {
++                        return dst_alpha;
++                    } else {
++                        const float_v reverse_blend = dst_alpha / average_opacity_vec;
++                        const float_v opt1 = (average_opacity_vec - src_alpha) * reverse_blend + src_alpha;
++                        return xsimd::select(fullFlowAlpha_mask, opt1, dst_alpha);
++                    }
+                 } else {
+-                    const float_v reverse_blend = dst_alpha / average_opacity_vec;
+-                    const float_v opt1 = (average_opacity_vec - src_alpha) * reverse_blend + src_alpha;
+-                    return xsimd::select(fullFlowAlpha_mask, opt1, dst_alpha);
++                    const float_m fullFlowAlpha_mask = opacity_vec > dst_alpha;
++
++                    if (xsimd::none(fullFlowAlpha_mask)) {
++                        return dst_alpha;
++                    } else {
++                        const float_v opt1 = (opacity_vec - dst_alpha) * msk_norm_alpha + dst_alpha;
++                        return xsimd::select(fullFlowAlpha_mask, opt1, dst_alpha);
++                    }
+                 }
+-            } else {
+-                const float_m fullFlowAlpha_mask = opacity_vec > dst_alpha;
++            }();
+ 
+-                if (xsimd::none(fullFlowAlpha_mask)) {
+-                    return dst_alpha;
++            dst_alpha = [&]() {
++                if (oparams.flow == 1.0) {
++                    return fullFlowAlpha;
+                 } else {
+-                    const float_v opt1 = (opacity_vec - dst_alpha) * msk_norm_alpha + dst_alpha;
+-                    return xsimd::select(fullFlowAlpha_mask, opt1, dst_alpha);
++                    const float_v zeroFlowAlpha = ParamsWrapper::calculateZeroFlowAlpha(src_alpha, dst_alpha, uint8MaxRec1);
++                    return (fullFlowAlpha - zeroFlowAlpha) * flow_norm_vec + zeroFlowAlpha;
++                }
++            }();
++        } else {
++            // Soft paint mode. Always uses "creamy" flow.
++            float_v fullFlowAlpha = src_alpha;
++
++            if (oparams.averageOpacity > opacity) {
++                float_v ceilingAlpha = msk_norm_alpha * average_opacity_vec;
++                float_m ceilingMask = ceilingAlpha > dst_alpha;
++
++                if (!xsimd::none(ceilingMask)) {
++                    // Avoid division by zero.
++                    float_v safeCeiling = xsimd::select(ceilingMask, ceilingAlpha, uint8Max);
++                    float_v reverseBlend = dst_alpha / safeCeiling;
++                    float_v opt1 = (ceilingAlpha - src_alpha) * reverseBlend + src_alpha;
++                    fullFlowAlpha = xsimd::select(ceilingMask, opt1, src_alpha);
+                 }
+             }
+-        }();
+ 
+-        dst_alpha = [&]() {
+-            if (oparams.flow == 1.0) {
+-                return fullFlowAlpha;
+-            } else {
+-                const float_v zeroFlowAlpha = ParamsWrapper::calculateZeroFlowAlpha(src_alpha, dst_alpha, uint8MaxRec1);
+-                return (fullFlowAlpha - zeroFlowAlpha) * flow_norm_vec + zeroFlowAlpha;
++            float_m updateMask = fullFlowAlpha > dst_alpha;
++            if (!xsimd::none(updateMask)) {
++                dst_alpha = [&]() {
++                    float flow = oparams.flow;
++                    if (flow == 1.0f) {
++                        return xsimd::select(updateMask, fullFlowAlpha, dst_alpha);
++                    } else {
++                        float_v lerped = (fullFlowAlpha - dst_alpha) * flow_norm_vec + dst_alpha;
++                        return xsimd::select(updateMask, lerped, dst_alpha);
++                    }
++                }();
+             }
+-        }();
++        }
+ 
+         KoStreamedMath<_impl>::write_channels_32(dst, dst_alpha, dst_c1, dst_c2, dst_c3);
+     }
+@@ -182,33 +214,65 @@ struct AlphaDarkenCompositor32 {
+             dst[1] = KoStreamedMath<_impl>::lerp_mixed_u8_float(dst[1], src[1], srcAlphaNorm);
+             dst[2] = KoStreamedMath<_impl>::lerp_mixed_u8_float(dst[2], src[2], srcAlphaNorm);
+         } else {
+-            const auto *s = reinterpret_cast<const pixel_type*>(src);
+-            auto *d = reinterpret_cast<pixel_type*>(dst);
+-            *d = *s;
++            if constexpr (wash) {
++                const auto *s = reinterpret_cast<const pixel_type*>(src);
++                auto *d = reinterpret_cast<pixel_type*>(dst);
++                *d = *s;
++            } else {
++                dst[0] = src[0];
++                dst[1] = src[1];
++                dst[2] = src[2];
++            }
+         }
+ 
++        if constexpr (wash) {
++            const float flow = oparams.flow;
++            const float averageOpacity = oparams.averageOpacity;
++
++            const float fullFlowAlpha = [&]() {
++                if (averageOpacity > opacity) {
++                    return averageOpacity > dstAlphaNorm ? lerp(srcAlphaNorm, averageOpacity, dstAlphaNorm / averageOpacity) : dstAlphaNorm;
++                } else {
++                    return opacity > dstAlphaNorm ? lerp(dstAlphaNorm, opacity, mskAlphaNorm) : dstAlphaNorm;
++                }
++            }();
++
++            const float dstAlpha = [&](){
++                if (flow == 1.0f) {
++                    return fullFlowAlpha * uint8Max;
++                } else {
++                    const float zeroFlowAlpha = ParamsWrapper::calculateZeroFlowAlpha(srcAlphaNorm, dstAlphaNorm);
++                    return lerp(zeroFlowAlpha, fullFlowAlpha, flow) * uint8Max;
++                }
++            }();
+ 
+-        const float flow = oparams.flow;
+-        const float averageOpacity = oparams.averageOpacity;
++            dst[alpha_pos] = KoStreamedMath<_impl>::round_float_to_u8(dstAlpha);
++        } else {
++            // Soft paint mode. Always uses "creamy" flow.
++            float averageOpacity = oparams.averageOpacity;
++            float fullFlowAlpha = srcAlphaNorm;
+ 
+-        const float fullFlowAlpha = [&]() {
+             if (averageOpacity > opacity) {
+-                return averageOpacity > dstAlphaNorm ? lerp(srcAlphaNorm, averageOpacity, dstAlphaNorm / averageOpacity) : dstAlphaNorm;
+-            } else {
+-                return opacity > dstAlphaNorm ? lerp(dstAlphaNorm, opacity, mskAlphaNorm) : dstAlphaNorm;
++                float ceilingAlpha = mskAlphaNorm * averageOpacity;
++                if (ceilingAlpha > dstAlphaNorm) {
++                    fullFlowAlpha = lerp(srcAlphaNorm, ceilingAlpha, dstAlphaNorm / ceilingAlpha);
++                }
+             }
+-        }();
+ 
+-        const float dstAlpha = [&](){
+-            if (flow == 1.0f) {
+-                return fullFlowAlpha * uint8Max;
+-            } else {
+-                const float zeroFlowAlpha = ParamsWrapper::calculateZeroFlowAlpha(srcAlphaNorm, dstAlphaNorm);
+-                return lerp(zeroFlowAlpha, fullFlowAlpha, flow) * uint8Max;
++            if (fullFlowAlpha > dstAlphaNorm) {
++                float dstAlpha = [&]() {
++                    float flow = oparams.flow;
++                    if (flow == 1.0f) {
++                        return fullFlowAlpha * uint8Max;
++                    } else {
++                        return lerp(dstAlphaNorm, fullFlowAlpha, flow) * uint8Max;
++                    }
++                }();
++
++                dst[alpha_pos] = KoStreamedMath<_impl>::round_float_to_u8(dstAlpha);
+             }
+-        }();
++        }
+ 
+-        dst[alpha_pos] = KoStreamedMath<_impl>::round_float_to_u8(dstAlpha);
+     }
+ };
+ 
+@@ -217,21 +281,21 @@ struct AlphaDarkenCompositor32 {
+  * colorspaces with alpha channel placed at the last byte of
+  * the pixel: C1_C2_C3_A.
+  */
+-template<typename _impl, class ParamsWrapper>
++template<typename _impl, class ParamsWrapper, bool wash = true>
+ class KoOptimizedCompositeOpAlphaDarken32Impl : public KoCompositeOp
+ {
+ public:
+     KoOptimizedCompositeOpAlphaDarken32Impl(const KoColorSpace* cs)
+-        : KoCompositeOp(cs, COMPOSITE_ALPHA_DARKEN, KoCompositeOp::categoryMix()) {}
++        : KoCompositeOp(cs, wash ? COMPOSITE_ALPHA_DARKEN : COMPOSITE_ALPHA_DARKEN_CLAMP, KoCompositeOp::categoryMix()) {}
+ 
+     using KoCompositeOp::composite;
+ 
+     void composite(const KoCompositeOp::ParameterInfo& params) const override
+     {
+         if(params.maskRowStart) {
+-            KoStreamedMath<_impl>::template genericComposite32<true, true, AlphaDarkenCompositor32<quint8, quint32, ParamsWrapper> >(params);
++            KoStreamedMath<_impl>::template genericComposite32<true, true, AlphaDarkenCompositor32<quint8, quint32, ParamsWrapper, wash> >(params);
+         } else {
+-            KoStreamedMath<_impl>::template genericComposite32<false, true, AlphaDarkenCompositor32<quint8, quint32, ParamsWrapper> >(params);
++            KoStreamedMath<_impl>::template genericComposite32<false, true, AlphaDarkenCompositor32<quint8, quint32, ParamsWrapper, wash> >(params);
+         }
+     }
+ };
+@@ -256,5 +320,15 @@ public:
+     }
+ };
+ 
++template<typename _impl = xsimd::current_arch>
++class KoOptimizedCompositeOpAlphaDarkenClamp32 :
++        public KoOptimizedCompositeOpAlphaDarken32Impl<_impl, KoAlphaDarkenParamsWrapperCreamy, false>
++{
++public:
++    KoOptimizedCompositeOpAlphaDarkenClamp32(const KoColorSpace *cs)
++        : KoOptimizedCompositeOpAlphaDarken32Impl<_impl, KoAlphaDarkenParamsWrapperCreamy, false>(cs) {
++    }
++};
++
+ 
+ #endif // KOOPTIMIZEDCOMPOSITEOPALPHADARKEN32_H_
+diff --git a/libs/pigment/compositeops/KoOptimizedCompositeOpFactory.cpp b/libs/pigment/compositeops/KoOptimizedCompositeOpFactory.cpp
+index 8a55976..5c0e396 100644
+--- a/libs/pigment/compositeops/KoOptimizedCompositeOpFactory.cpp
++++ b/libs/pigment/compositeops/KoOptimizedCompositeOpFactory.cpp
+@@ -21,6 +21,13 @@ KoCompositeOp* KoOptimizedCompositeOpFactory::createAlphaDarkenOpCreamy32(const
+             KoOptimizedCompositeOpAlphaDarkenCreamy32>>(cs);
+ }
+ 
++KoCompositeOp* KoOptimizedCompositeOpFactory::createAlphaDarkenClampOp32(const KoColorSpace *cs)
++{
++    return createOptimizedClass<
++        KoOptimizedCompositeOpFactoryPerArch<
++            KoOptimizedCompositeOpAlphaDarkenClamp32>>(cs);
++}
++
+ KoCompositeOp* KoOptimizedCompositeOpFactory::createOverOp32(const KoColorSpace *cs)
+ {
+     return createOptimizedClass<KoOptimizedCompositeOpFactoryPerArch<KoOptimizedCompositeOpOver32> >(cs);
+@@ -45,6 +52,13 @@ KoCompositeOp* KoOptimizedCompositeOpFactory::createAlphaDarkenOpCreamy128(const
+             KoOptimizedCompositeOpAlphaDarkenCreamy128>>(cs);
+ }
+ 
++KoCompositeOp* KoOptimizedCompositeOpFactory::createAlphaDarkenClampOp128(const KoColorSpace *cs)
++{
++    return createOptimizedClass<
++        KoOptimizedCompositeOpFactoryPerArch<
++            KoOptimizedCompositeOpAlphaDarkenClamp128>>(cs);
++}
++
+ KoCompositeOp* KoOptimizedCompositeOpFactory::createOverOp128(const KoColorSpace *cs)
+ {
+     return createOptimizedClass<KoOptimizedCompositeOpFactoryPerArch<KoOptimizedCompositeOpOver128> >(cs);
+@@ -69,6 +83,13 @@ KoCompositeOp* KoOptimizedCompositeOpFactory::createAlphaDarkenOpCreamyU64(const
+             KoOptimizedCompositeOpAlphaDarkenCreamyU64>>(cs);
+ }
+ 
++KoCompositeOp* KoOptimizedCompositeOpFactory::createAlphaDarkenClampOpU64(const KoColorSpace *cs)
++{
++    return createOptimizedClass<
++        KoOptimizedCompositeOpFactoryPerArch<
++            KoOptimizedCompositeOpAlphaDarkenClampU64>>(cs);
++}
++
+ KoCompositeOp* KoOptimizedCompositeOpFactory::createOverOpU64(const KoColorSpace *cs)
+ {
+     return createOptimizedClass<KoOptimizedCompositeOpFactoryPerArch<KoOptimizedCompositeOpOverU64> >(cs);
+diff --git a/libs/pigment/compositeops/KoOptimizedCompositeOpFactory.h b/libs/pigment/compositeops/KoOptimizedCompositeOpFactory.h
+index 4b04b1c..8587deb 100644
+--- a/libs/pigment/compositeops/KoOptimizedCompositeOpFactory.h
++++ b/libs/pigment/compositeops/KoOptimizedCompositeOpFactory.h
+@@ -29,9 +29,11 @@ class KRITAPIGMENT_EXPORT KoOptimizedCompositeOpFactory
+ public:
+     static KoCompositeOp* createAlphaDarkenOpHard32(const KoColorSpace *cs);
+     static KoCompositeOp* createAlphaDarkenOpCreamy32(const KoColorSpace *cs);
++    static KoCompositeOp* createAlphaDarkenClampOp32(const KoColorSpace *cs);
+     static KoCompositeOp* createOverOp32(const KoColorSpace *cs);
+     static KoCompositeOp* createAlphaDarkenOpHard128(const KoColorSpace *cs);
+     static KoCompositeOp* createAlphaDarkenOpCreamy128(const KoColorSpace *cs);
++    static KoCompositeOp* createAlphaDarkenClampOp128(const KoColorSpace *cs);
+     static KoCompositeOp* createOverOp128(const KoColorSpace *cs);
+     static KoCompositeOp* createOverOpU64(const KoColorSpace *cs);
+     static KoCompositeOp* createCopyOp128(const KoColorSpace *cs);
+@@ -39,6 +41,7 @@ public:
+     static KoCompositeOp* createCopyOp32(const KoColorSpace *cs);
+     static KoCompositeOp* createAlphaDarkenOpHardU64(const KoColorSpace *cs);
+     static KoCompositeOp* createAlphaDarkenOpCreamyU64(const KoColorSpace *cs);
++    static KoCompositeOp* createAlphaDarkenClampOpU64(const KoColorSpace *cs);
+ };
+ 
+ #endif /* KOOPTIMIZEDCOMPOSITEOPFACTORY_H */
+diff --git a/libs/pigment/compositeops/KoOptimizedCompositeOpFactoryPerArch.cpp b/libs/pigment/compositeops/KoOptimizedCompositeOpFactoryPerArch.cpp
+index 781d9ce..160e16e 100644
+--- a/libs/pigment/compositeops/KoOptimizedCompositeOpFactoryPerArch.cpp
++++ b/libs/pigment/compositeops/KoOptimizedCompositeOpFactoryPerArch.cpp
+@@ -34,6 +34,15 @@ KoCompositeOp *KoOptimizedCompositeOpFactoryPerArch<
+     return new KoOptimizedCompositeOpAlphaDarkenCreamy32<xsimd::current_arch>(param);
+ }
+ 
++template<>
++template<>
++KoCompositeOp *KoOptimizedCompositeOpFactoryPerArch<
++    KoOptimizedCompositeOpAlphaDarkenClamp32>::
++    create<xsimd::current_arch>(const KoColorSpace *param)
++{
++    return new KoOptimizedCompositeOpAlphaDarkenClamp32<xsimd::current_arch>(param);
++}
++
+ template<>
+ template<>
+ KoCompositeOp *
+@@ -61,6 +70,15 @@ KoCompositeOp *KoOptimizedCompositeOpFactoryPerArch<
+     return new KoOptimizedCompositeOpAlphaDarkenCreamy128<xsimd::current_arch>(param);
+ }
+ 
++template<>
++template<>
++KoCompositeOp *KoOptimizedCompositeOpFactoryPerArch<
++    KoOptimizedCompositeOpAlphaDarkenClamp128>::
++    create<xsimd::current_arch>(const KoColorSpace *param)
++{
++    return new KoOptimizedCompositeOpAlphaDarkenClamp128<xsimd::current_arch>(param);
++}
++
+ template<>
+ template<>
+ KoCompositeOp *
+@@ -124,4 +142,13 @@ KoCompositeOp *KoOptimizedCompositeOpFactoryPerArch<
+     return new KoOptimizedCompositeOpAlphaDarkenCreamyU64<xsimd::current_arch>(param);
+ }
+ 
++template<>
++template<>
++KoCompositeOp *KoOptimizedCompositeOpFactoryPerArch<
++    KoOptimizedCompositeOpAlphaDarkenClampU64>::
++    create<xsimd::current_arch>(const KoColorSpace *param)
++{
++    return new KoOptimizedCompositeOpAlphaDarkenClampU64<xsimd::current_arch>(param);
++}
++
+ #endif // XSIMD_UNIVERSAL_BUILD_PASS
+diff --git a/libs/pigment/compositeops/KoOptimizedCompositeOpFactoryPerArch.h b/libs/pigment/compositeops/KoOptimizedCompositeOpFactoryPerArch.h
+index ddf95fb..06bf628 100644
+--- a/libs/pigment/compositeops/KoOptimizedCompositeOpFactoryPerArch.h
++++ b/libs/pigment/compositeops/KoOptimizedCompositeOpFactoryPerArch.h
+@@ -19,6 +19,9 @@ class KoOptimizedCompositeOpAlphaDarkenCreamy32;
+ template<typename _impl>
+ class KoOptimizedCompositeOpAlphaDarkenHard32;
+ 
++template<typename _impl>
++class KoOptimizedCompositeOpAlphaDarkenClamp32;
++
+ template<typename _impl>
+ class KoOptimizedCompositeOpOver32;
+ 
+@@ -28,12 +31,18 @@ class KoOptimizedCompositeOpAlphaDarkenHard128;
+ template<typename _impl>
+ class KoOptimizedCompositeOpAlphaDarkenCreamy128;
+ 
++template<typename _impl>
++class KoOptimizedCompositeOpAlphaDarkenClamp128;
++
+ template<typename _impl>
+ class KoOptimizedCompositeOpAlphaDarkenHardU64;
+ 
+ template<typename _impl>
+ class KoOptimizedCompositeOpAlphaDarkenCreamyU64;
+ 
++template<typename _impl>
++class KoOptimizedCompositeOpAlphaDarkenClampU64;
++
+ template<typename _impl>
+ class KoOptimizedCompositeOpOver128;
+ 
+diff --git a/libs/pigment/compositeops/KoOptimizedCompositeOpFactoryPerArch_Scalar.cpp b/libs/pigment/compositeops/KoOptimizedCompositeOpFactoryPerArch_Scalar.cpp
+index 6458ca1..bf33903 100644
+--- a/libs/pigment/compositeops/KoOptimizedCompositeOpFactoryPerArch_Scalar.cpp
++++ b/libs/pigment/compositeops/KoOptimizedCompositeOpFactoryPerArch_Scalar.cpp
+@@ -31,6 +31,15 @@ KoCompositeOp *KoOptimizedCompositeOpFactoryPerArch<
+     return new KoCompositeOpAlphaDarken<KoBgrU8Traits, KoAlphaDarkenParamsWrapperCreamy>(param);
+ }
+ 
++template<>
++template<>
++KoCompositeOp *KoOptimizedCompositeOpFactoryPerArch<
++    KoOptimizedCompositeOpAlphaDarkenClamp32>::
++    create<xsimd::generic>(const KoColorSpace *param)
++{
++    return new KoCompositeOpAlphaDarken<KoBgrU8Traits, KoAlphaDarkenParamsWrapperCreamy, false>(param);
++}
++
+ template<>
+ template<>
+ KoCompositeOp *
+@@ -58,6 +67,15 @@ KoCompositeOp *KoOptimizedCompositeOpFactoryPerArch<
+     return new KoCompositeOpAlphaDarken<KoRgbF32Traits, KoAlphaDarkenParamsWrapperCreamy>(param);
+ }
+ 
++template<>
++template<>
++KoCompositeOp *KoOptimizedCompositeOpFactoryPerArch<
++    KoOptimizedCompositeOpAlphaDarkenClamp128>::
++    create<xsimd::generic>(const KoColorSpace *param)
++{
++    return new KoCompositeOpAlphaDarken<KoRgbF32Traits, KoAlphaDarkenParamsWrapperCreamy, false>(param);
++}
++
+ template<>
+ template<>
+ KoCompositeOp *
+@@ -121,3 +139,12 @@ KoCompositeOp *KoOptimizedCompositeOpFactoryPerArch<
+     return new KoCompositeOpAlphaDarken<KoBgrU16Traits, KoAlphaDarkenParamsWrapperCreamy>(param);
+ }
+ 
++template<>
++template<>
++KoCompositeOp *KoOptimizedCompositeOpFactoryPerArch<
++    KoOptimizedCompositeOpAlphaDarkenClampU64>::
++    create<xsimd::generic>(const KoColorSpace *param)
++{
++    return new KoCompositeOpAlphaDarken<KoBgrU16Traits, KoAlphaDarkenParamsWrapperCreamy, false>(param);
++}
++
+diff --git a/libs/pigment/tests/TestCompositeOpInversion.cpp b/libs/pigment/tests/TestCompositeOpInversion.cpp
+index 2ab7f68..557aa00 100644
+--- a/libs/pigment/tests/TestCompositeOpInversion.cpp
++++ b/libs/pigment/tests/TestCompositeOpInversion.cpp
+@@ -52,6 +52,7 @@ void TestCompositeOpInversion::test()
+      *
+      *  - COMPOSITE_OVER
+      *  - COMPOSITE_ALPHA_DARKEN;
++     *  - COMPOSITE_ALPHA_DARKEN_CLAMP;
+      *  - COMPOSITE_COPY;
+      *  - COMPOSITE_ERASE;
+      *  - COMPOSITE_DESTINATION_IN;
+@@ -124,6 +125,7 @@ void TestCompositeOpInversion::test_data()
+     QStringList ids;
+     ids << COMPOSITE_OVER;
+     ids << COMPOSITE_ALPHA_DARKEN;
++    ids << COMPOSITE_ALPHA_DARKEN_CLAMP;
+     ids << COMPOSITE_COPY;
+     ids << COMPOSITE_ERASE;
+     ids << COMPOSITE_BEHIND;
+@@ -495,6 +497,7 @@ std::vector<std::pair<QString, TestFlags>> generateCompositeOpIdSet()
+     addSdrPreservingOp(COMPOSITE_DISSOLVE);
+     addSdrPreservingOp(COMPOSITE_OVER);
+     addSdrPreservingOp(COMPOSITE_ALPHA_DARKEN);
++    addSdrPreservingOp(COMPOSITE_ALPHA_DARKEN_CLAMP);
+     addSdrPreservingOp(COMPOSITE_DESTINATION_IN);
+     addSdrPreservingOp(COMPOSITE_DESTINATION_ATOP);
+     addSdrPreservingOp(COMPOSITE_ERASE);
+@@ -693,6 +696,7 @@ void TestCompositeOpInversion::testU16ModesConsistent_data()
+     skipCompositeOps.push_back(COMPOSITE_GREATER);
+     skipCompositeOps.push_back(COMPOSITE_OVER);
+     skipCompositeOps.push_back(COMPOSITE_ALPHA_DARKEN);
++    skipCompositeOps.push_back(COMPOSITE_ALPHA_DARKEN_CLAMP);
+     skipCompositeOps.push_back(COMPOSITE_DESTINATION_ATOP);
+     skipCompositeOps.push_back(COMPOSITE_DESTINATION_IN);
+     skipCompositeOps.push_back(COMPOSITE_ERASE);
+diff --git a/libs/ui/tool/kis_resources_snapshot.cpp b/libs/ui/tool/kis_resources_snapshot.cpp
+index 0e1fc7a..e716d6a 100644
+--- a/libs/ui/tool/kis_resources_snapshot.cpp
++++ b/libs/ui/tool/kis_resources_snapshot.cpp
+@@ -243,7 +243,7 @@ void KisResourcesSnapshot::setupMaskingBrushPainter(KisPainter *painter)
+     painter->setChannelFlags(QBitArray());
+ 
+     // masked brush always paints in indirect mode
+-    painter->setCompositeOpId(COMPOSITE_ALPHA_DARKEN);
++    painter->setCompositeOpId(indirectPaintingCompositeOp());
+ 
+     painter->setMirrorInformation(m_d->axesCenter, m_d->mirrorMaskHorizontal, m_d->mirrorMaskVertical);
+ 
+diff --git a/libs/ui/tool/kis_tool_utils.cpp b/libs/ui/tool/kis_tool_utils.cpp
+index e869212..bbdd2da 100644
+--- a/libs/ui/tool/kis_tool_utils.cpp
++++ b/libs/ui/tool/kis_tool_utils.cpp
+@@ -422,7 +422,7 @@ namespace KisToolUtils {
+             } else if(!node->visible()) {
+                 message = i18n("Layer is invisible.");
+             } else if (blockedNoIndirectPainting) {
+-                message = i18n("Layer can be painted in Wash Mode only.");
++                message = i18n("Layer can't be painted in Build Up mode.");
+             } else {
+                 message = i18n("Group not editable.");
+             }
+diff --git a/plugins/paintops/libpaintop/KisPaintingModeOptionData.cpp b/plugins/paintops/libpaintop/KisPaintingModeOptionData.cpp
+index 4bb6a3f..0ebfccb 100644
+--- a/plugins/paintops/libpaintop/KisPaintingModeOptionData.cpp
++++ b/plugins/paintops/libpaintop/KisPaintingModeOptionData.cpp
+@@ -12,16 +12,35 @@ bool KisPaintingModeOptionData::read(const KisPropertiesConfiguration *setting)
+ {
+     hasPaintingModeProperty = setting->hasProperty("PaintOpAction");
+ 
+-    const int value = setting->getInt("PaintOpAction", 2);
+-    paintingMode = value == 1 ? enumPaintingMode::BUILDUP : enumPaintingMode::WASH;
++    switch (setting->getInt("PaintOpAction", 2)) {
++    case 1:
++        paintingMode = enumPaintingMode::BUILDUP;
++        break;
++    case 3:
++        paintingMode = enumPaintingMode::CLAMP;
++        break;
++    default:
++        paintingMode = enumPaintingMode::WASH;
++        break;
++    }
+ 
+     return true;
+ }
+ 
+ void KisPaintingModeOptionData::write(KisPropertiesConfiguration *setting) const
+ {
+-    const int value =
+-        paintingMode == enumPaintingMode::WASH ? 2 : 1;
++    int value;
++    switch (paintingMode) {
++    case enumPaintingMode::BUILDUP:
++        value = 1;
++        break;
++    case enumPaintingMode::CLAMP:
++        value = 3;
++        break;
++    default:
++        value = 2;
++        break;
++    }
+ 
+     setting->setProperty("PaintOpAction", value);
+ }
+diff --git a/plugins/paintops/libpaintop/KisPaintingModeOptionData.h b/plugins/paintops/libpaintop/KisPaintingModeOptionData.h
+index 74640bc..a9ca9ae 100644
+--- a/plugins/paintops/libpaintop/KisPaintingModeOptionData.h
++++ b/plugins/paintops/libpaintop/KisPaintingModeOptionData.h
+@@ -15,7 +15,8 @@ class KisPropertiesConfiguration;
+ 
+ enum class enumPaintingMode {
+     BUILDUP,
+-    WASH
++    WASH,
++    CLAMP,
+ };
+ 
+ struct PAINTOP_EXPORT KisPaintingModeOptionData : boost::equality_comparable<KisPaintingModeOptionData>
+diff --git a/plugins/paintops/libpaintop/KisPaintingModeOptionModel.cpp b/plugins/paintops/libpaintop/KisPaintingModeOptionModel.cpp
+index f3174fd..046353c 100644
+--- a/plugins/paintops/libpaintop/KisPaintingModeOptionModel.cpp
++++ b/plugins/paintops/libpaintop/KisPaintingModeOptionModel.cpp
+@@ -6,12 +6,17 @@
+ #include "KisPaintingModeOptionModel.h"
+ 
+ #include <KisLager.h>
++#include <lager/constant.hpp>
+ 
+ using ToControlState = KisWidgetConnectionUtils::ToControlState;
+ 
+ namespace {
+ int calcEffectivePaintingMode(enumPaintingMode mode, bool maskingBrushEnabled) {
+-    return static_cast<int>(maskingBrushEnabled ? enumPaintingMode::WASH : mode);
++    if (maskingBrushEnabled && mode == enumPaintingMode::BUILDUP) {
++        return int(enumPaintingMode::WASH);
++    } else {
++        return int(mode);
++    }
+ }
+ }
+ 
+@@ -25,7 +30,7 @@ KisPaintingModeOptionModel::KisPaintingModeOptionModel(lager::cursor<KisPainting
+             .map(&calcEffectivePaintingMode)}
+     , LAGER_QT(paintingModeState) {
+         lager::with(LAGER_QT(effectivePaintingMode),
+-                    maskingBrushEnabled.map(std::logical_not{}))
++                    lager::make_constant(true))
+             .map(ToControlState{})}
+ {
+ }
+diff --git a/plugins/paintops/libpaintop/KisPaintingModeOptionWidget.cpp b/plugins/paintops/libpaintop/KisPaintingModeOptionWidget.cpp
+index 76859d3..bf994fc 100644
+--- a/plugins/paintops/libpaintop/KisPaintingModeOptionWidget.cpp
++++ b/plugins/paintops/libpaintop/KisPaintingModeOptionWidget.cpp
+@@ -26,7 +26,7 @@ public:
+ QString calcButtonGroupToolTip(bool maskingBrushEnabled) {
+     return maskingBrushEnabled ?
+         i18nc("@info:tooltip",
+-              "Only wash mode is possible when using a masked brush.") :
++              "Build up mode is not available when using a masked brush.") :
+         "";
+ }
+ 
+@@ -65,14 +65,22 @@ KisPaintingModeOptionWidget::KisPaintingModeOptionWidget(lager::cursor<KisPainti
+     QButtonGroup *group = new QButtonGroup(widget);
+     group->addButton(widget->radioBuildup, static_cast<int>(enumPaintingMode::BUILDUP));
+     group->addButton(widget->radioWash, static_cast<int>(enumPaintingMode::WASH));
++    group->addButton(widget->radioClamp, static_cast<int>(enumPaintingMode::CLAMP));
+     group->setExclusive(true);
+ 
+     setConfigurationPage(widget);
+ 
+     connectControlState(group, &m_d->model, "paintingModeState", "paintingMode");
+-    m_d->buttonGroupToolTip.bind(std::bind(&QWidget::setToolTip, widget->radioBuildup, std::placeholders::_1));
+-    m_d->buttonGroupToolTip.bind(std::bind(&QWidget::setToolTip, widget->radioWash, std::placeholders::_1));
+-    m_d->buttonGroupToolTip.bind(std::bind(&QWidget::setToolTip, widget->label, std::placeholders::_1));
++    m_d->model.maskingBrushEnabled.bind([radioBuildup = widget->radioBuildup](bool enabled) {
++        QFont font = radioBuildup->font();
++        font.setStrikeOut(enabled);
++        radioBuildup->setFont(font);
++    });
++
++    QWidget *toolTipWidgets[] = {widget->radioBuildup, widget->lblBuildup};
++    for (QWidget *w : toolTipWidgets) {
++        m_d->buttonGroupToolTip.bind(std::bind(&QWidget::setToolTip, w, std::placeholders::_1));
++    }
+ 
+     m_d->model.optionData.bind(std::bind(&KisPaintingModeOptionWidget::emitSettingChanged, this));
+ }
+diff --git a/plugins/paintops/libpaintop/forms/wdgincremental.ui b/plugins/paintops/libpaintop/forms/wdgincremental.ui
+index c0eea1f..0d1c874 100644
+--- a/plugins/paintops/libpaintop/forms/wdgincremental.ui
++++ b/plugins/paintops/libpaintop/forms/wdgincremental.ui
+@@ -1,4 +1,4 @@
+-<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="UTF-8"?>
+ <ui version="4.0">
+  <author>
+     SPDX-FileCopyrightText: none
+@@ -10,12 +10,21 @@
+    <rect>
+     <x>0</x>
+     <y>0</y>
+-    <width>311</width>
+-    <height>238</height>
++    <width>350</width>
++    <height>280</height>
+    </rect>
+   </property>
+   <layout class="QVBoxLayout" name="verticalLayout">
+-   <property name="margin">
++   <property name="leftMargin">
++    <number>0</number>
++   </property>
++   <property name="topMargin">
++    <number>0</number>
++   </property>
++   <property name="rightMargin">
++    <number>0</number>
++   </property>
++   <property name="bottomMargin">
+     <number>0</number>
+    </property>
+    <item>
+@@ -29,15 +38,25 @@
+      <property name="checked">
+       <bool>false</bool>
+      </property>
+-     <layout class="QGridLayout" name="gridLayout_2">
+-      <item column="0" row="0">
++     <layout class="QVBoxLayout" name="verticalLayout_2">
++      <item>
+        <widget class="QRadioButton" name="radioBuildup">
+         <property name="text">
+          <string>Build up</string>
+         </property>
+        </widget>
+       </item>
+-      <item column="0" row="1">
++      <item>
++       <widget class="QLabel" name="lblBuildup">
++        <property name="text">
++         <string>Applies strokes directly, building up opacity on the layer unless you use a blend mode that prevents it, such as Marker or Greater. Not available with masked brushes.</string>
++        </property>
++        <property name="wordWrap">
++         <bool>true</bool>
++        </property>
++       </widget>
++      </item>
++      <item>
+        <widget class="QRadioButton" name="radioWash">
+         <property name="text">
+          <string>Wash</string>
+@@ -47,49 +66,42 @@
+         </property>
+        </widget>
+       </item>
+-      <item column="0" row="3">
+-       <widget class="QLabel" name="label">
+-        <property name="toolTip">
+-         <string>&lt;html&gt;
+-&lt;p&gt;&lt;b&gt;Note:&lt;/b&gt; this is the same thing as the &quot;incremental&quot; option in the Krita 1.6 freehand tool options.&lt;/p&gt;&lt;/html&gt;</string>
+-        </property>
++      <item>
++       <widget class="QLabel" name="lblWash">
+         <property name="text">
+-         <string>&lt;html&gt;
+-&lt;p&gt;&lt;b&gt;Painting mode&lt;/b&gt;: Krita offers a choice between two painting modes: &lt;i&gt;buildup&lt;/i&gt; and &lt;i&gt;wash&lt;/i&gt;. The first choice builds up color while painting in one stroke, the second choices gives you an even color in one stroke even if you go over the same place again and again.&lt;/p&gt;&lt;/html&gt;</string>
+-        </property>
+-        <property name="textFormat">
+-         <enum>Qt::RichText</enum>
++         <string>Maintains uniform opacity within each stroke, even when it overlaps itself.</string>
+         </property>
+         <property name="wordWrap">
+          <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+-      <item column="0" row="4">
+-       <spacer name="verticalSpacer">
+-        <property name="orientation">
+-         <enum>Qt::Vertical</enum>
++      <item>
++       <widget class="QRadioButton" name="radioClamp">
++        <property name="text">
++         <string>Clamp</string>
+         </property>
+-        <property name="sizeHint" stdset="0">
+-         <size>
+-          <width>20</width>
+-          <height>40</height>
+-         </size>
++       </widget>
++      </item>
++      <item>
++       <widget class="QLabel" name="lblClamp">
++        <property name="text">
++         <string>Prevents opacity from building up at all during a stroke, keeping edges soft and not compounding textures.</string>
+         </property>
+-       </spacer>
++        <property name="wordWrap">
++         <bool>true</bool>
++        </property>
++       </widget>
+       </item>
+-      <item column="0" row="2">
+-       <spacer name="verticalSpacer_2">
++      <item>
++       <spacer name="verticalSpacer">
+         <property name="orientation">
+          <enum>Qt::Vertical</enum>
+         </property>
+-        <property name="sizeType">
+-         <enum>QSizePolicy::Fixed</enum>
+-        </property>
+         <property name="sizeHint" stdset="0">
+          <size>
+-          <width>20</width>
+-          <height>10</height>
++          <width>0</width>
++          <height>0</height>
+          </size>
+         </property>
+        </spacer>
+@@ -101,4 +113,4 @@
+  </widget>
+  <resources/>
+  <connections/>
+-</ui>
+\ No newline at end of file
++</ui>
+diff --git a/plugins/paintops/libpaintop/kis_brush_based_paintop_settings.cpp b/plugins/paintops/libpaintop/kis_brush_based_paintop_settings.cpp
+index e5f0c02..4f7c06a 100644
+--- a/plugins/paintops/libpaintop/kis_brush_based_paintop_settings.cpp
++++ b/plugins/paintops/libpaintop/kis_brush_based_paintop_settings.cpp
+@@ -19,6 +19,7 @@
+ #include "kis_texture_option.h"
+ #include <KoResourceCacheInterface.h>
+ #include <KisOptimizedBrushOutline.h>
++#include <KoCompositeOpRegistry.h>
+ 
+ struct BrushReader {
+     BrushReader(const KisBrushBasedPaintOpSettings *parent)
+@@ -72,6 +73,17 @@ bool KisBrushBasedPaintOpSettings::paintIncremental()
+     return !data.hasPaintingModeProperty || data.paintingMode == enumPaintingMode::BUILDUP;
+ }
+ 
++QString KisBrushBasedPaintOpSettings::indirectPaintingCompositeOp() const
++{
++    KisPaintingModeOptionData data;
++    data.read(this);
++    if (data.hasPaintingModeProperty && data.paintingMode == enumPaintingMode::CLAMP) {
++        return COMPOSITE_ALPHA_DARKEN_CLAMP;
++    } else {
++        return COMPOSITE_ALPHA_DARKEN;
++    }
++}
++
+ KisPaintOpSettingsSP KisBrushBasedPaintOpSettings::clone() const
+ {
+     KisPaintOpSettingsSP _settings = KisOutlineGenerationPolicy<KisPaintOpSettings>::clone();
+diff --git a/plugins/paintops/libpaintop/kis_brush_based_paintop_settings.h b/plugins/paintops/libpaintop/kis_brush_based_paintop_settings.h
+index ae52050..7d1c5a5 100644
+--- a/plugins/paintops/libpaintop/kis_brush_based_paintop_settings.h
++++ b/plugins/paintops/libpaintop/kis_brush_based_paintop_settings.h
+@@ -23,6 +23,7 @@ public:
+ 
+     ///Reimplemented
+     bool paintIncremental() override;
++    QString indirectPaintingCompositeOp() const override;
+ 
+     using KisPaintOpSettings::brushOutline;
+     KisOptimizedBrushOutline brushOutline(const KisPaintInformation &info, const OutlineMode &mode, qreal alignForZoom) override;
+-- 
+2.43.0
+

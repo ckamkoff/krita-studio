@@ -8,6 +8,9 @@
 #include <QDockWidget>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QMessageBox>
@@ -35,6 +38,8 @@
 #include <KisMainWindow.h>
 #include <KisPart.h>
 #include <KisResourceModel.h>
+#include <KisTagModel.h>
+#include <KisTagResourceModel.h>
 #include <KisView.h>
 #include <KisViewManager.h>
 #include <KoColorSpaceRegistry.h>
@@ -51,6 +56,7 @@
 #include <kis_coordinates_converter.h>
 #include <kis_image.h>
 #include <kis_paint_device.h>
+#include <tool/kis_figure_painting_tool_helper.h>
 #include <kundo2stack.h>
 
 #include <studio/KisStudioNotifier.h>
@@ -87,6 +93,8 @@ private Q_SLOTS:
         if (want("shape")) testQuickShape();
         if (want("drop")) testColorDrop();
         if (want("brushes")) testBrushImport();
+        if (want("tools")) testDrawingTools();
+        if (only.contains("draw")) drawPictures(qEnvironmentVariable("KRITA_STUDIO_SELFTEST_DRAW"));
 
         log(m_failures ? QString("%1 FAILED").arg(m_failures) : QString("ALL PASSED"));
         m_logFile.close();
@@ -789,6 +797,203 @@ const QImage lineImage = picture();
     }
 
     /// Needs files from make_brushes.py in KRITA_STUDIO_SELFTEST_BRUSHES
+    // ------------------------------------------------------ drawing tools
+    struct Point { QPointF pos; qreal pressure {0.5}; qreal tiltX {0}; qreal tiltY {0}; qreal speed {0.3}; };
+
+    /// Paint straight into the image, without a pen: fast, and with tilt and speed under control
+    void paintWith(const QVector<Point> &points)
+    {
+        KisFigurePaintingToolHelper helper(kundo2_noi18n("tool"), image(), viewManager()->activeNode(),
+                                           viewManager()->canvasResourceProvider()->resourceManager(),
+                                           KisToolShapeUtils::StrokeStyleForeground, KisToolShapeUtils::FillStyleNone);
+        auto info = [](const Point &p, qreal time) {
+            return KisPaintInformation(p.pos, p.pressure, p.tiltX, p.tiltY, 0, 0, 1, time, p.speed);
+        };
+        for (int i = 1; i < points.size(); i++) helper.paintLine(info(points[i - 1], i * 8 - 8), info(points[i], i * 8));
+    }
+
+    /// The brush exactly as it comes, unlike usePreset()
+    KisPaintOpPresetSP pickTool(const QString &name, const QColor &color, qreal size = 0)
+    {
+        KisResourceModel model(ResourceType::PaintOpPresets);
+        QVector<KoResourceSP> found = model.resourcesForName(name);
+        if (found.isEmpty()) found = model.resourcesForFilename(name + ".kpp");
+        if (found.isEmpty()) return KisPaintOpPresetSP();
+        KisPaintOpPresetSP copy = found.first()->clone().dynamicCast<KisPaintOpPreset>();
+        if (size > 0) copy->settings()->setPaintOpSize(size);
+        auto provider = viewManager()->canvasResourceProvider();
+        provider->setPaintOpPreset(copy);
+        provider->setSize(copy->settings()->paintOpSize());
+        provider->setEraserMode(copy->settings()->eraserMode());
+        provider->setCurrentCompositeOp(copy->settings()->paintOpCompositeOp());
+        provider->setOpacity(copy->settings()->paintOpOpacity());
+        provider->slotSetFGColor(KoColor(color, KoColorSpaceRegistry::instance()->rgb8()));
+        wait(60);
+        return copy;
+    }
+
+    static QVector<Point> bar(qreal x1, qreal x2, qreal y, qreal p1, qreal p2, qreal tilt = 0)
+    {
+        QVector<Point> result;
+        for (int i = 0; i <= 40; i++) {
+            const qreal t = i / 40.0;
+            result << Point {QPointF(x1 + (x2 - x1) * t, y), p1 + (p2 - p1) * t, tilt, 0, 0.3};
+        }
+        return result;
+    }
+
+    static qreal grey(const QImage &picture, const QRect &area)
+    {
+        qreal sum = 0;
+        for (int y = area.top(); y <= area.bottom(); y++) {
+            for (int x = area.left(); x <= area.right(); x++) sum += qGray(picture.pixel(x, y));
+        }
+        return sum / (area.width() * area.height());
+    }
+
+    /// Paint pictures described in a JSON file; used to design the tools and to make their thumbnails
+    void drawPictures(const QString &file)
+    {
+        QFile f(file);
+        f.open(QIODevice::ReadOnly);
+        for (const QJsonValue &value : QJsonDocument::fromJson(f.readAll()).array()) {
+            const QJsonObject job = value.toObject();
+            newDocument(job["w"].toInt(), job["h"].toInt());
+            image()->barrierLock();
+            viewManager()->activeDevice()->fill(image()->bounds(), KoColor(QColor(job["bg"].toString("#ffffff")), image()->colorSpace()));
+            image()->unlock();
+            viewManager()->activeNode()->setDirty();
+            if (job.contains("paper")) {
+                KisStudioPaper p = paper(job["paper"].toString());
+                p.tooth = job["tooth"].toDouble(1.0);
+                KisStudioPaper::setForImage(image(), p);
+            }
+            for (const QJsonValue &v : job["strokes"].toArray()) {
+                const QJsonObject s = v.toObject();
+                if (!pickTool(s["tool"].toString(), QColor(s["color"].toString("#20242c")), s["size"].toDouble())) {
+                    check(false, "no tool " + s["tool"].toString());
+                    continue;
+                }
+                QVector<Point> points;
+                for (const QJsonValue &pv : s["points"].toArray()) {
+                    const QJsonArray a = pv.toArray();
+                    points << Point {QPointF(a[0].toDouble(), a[1].toDouble()), a[2].toDouble(0.5), a[3].toDouble(), a[4].toDouble(), a[5].toDouble(0.3)};
+                }
+                QElapsedTimer timer;
+                timer.start();
+                paintWith(points);
+                image()->waitForDone();
+                log(QString("time %1 ms  %2").arg(timer.elapsed()).arg(s["tool"].toString()));
+            }
+            settle();
+            // the paper shows where something was erased
+            QImage result(image()->bounds().size(), QImage::Format_RGB32);
+            result.fill(QColor(job["bg"].toString("#ffffff")));
+            QPainter(&result).drawImage(0, 0, picture());
+            result.save(m_out + "/" + job["out"].toString());
+        }
+    }
+
+    void testDrawingTools()
+    {
+        // every tool is there, sorted into its group, and paints
+        const QStringList groups {"Paint markers", "Ink markers", "Pens", "Pencils", "Crayon, pastel", "Pencil helpers"};
+        QStringList names;
+        KisTagModel tags(ResourceType::PaintOpPresets);
+        for (const QString &group : groups) {
+            KisTagResourceModel model(ResourceType::PaintOpPresets);
+            QVector<KisTagSP> wanted;
+            for (int i = 0; i < tags.rowCount(); i++) {
+                const KisTagSP tag = tags.tagForIndex(tags.index(i, 0));
+                if (tag && tag->url() == group) wanted << tag;
+            }
+            model.setTagsFilter(wanted);
+            check(!wanted.isEmpty() && model.rowCount() > 0, QString("group %1 has %2 tools").arg(group).arg(model.rowCount()));
+            for (int i = 0; i < model.rowCount(); i++) names << model.data(model.index(i, KisAbstractResourceModel::Name), Qt::DisplayRole).toString();
+        }
+        check(names.size() == 32, QString("%1 tools").arg(names.size()));
+
+        newDocument(900, 700);
+        auto clear = [&](const QColor &color) {
+            image()->barrierLock();
+            viewManager()->activeDevice()->fill(image()->bounds(), KoColor(color, image()->colorSpace()));
+            image()->unlock();
+            viewManager()->activeNode()->setDirty();
+            settle();
+        };
+        for (const QString &name : names) {
+            const bool eraser = name.contains("raser");
+            const bool blender = name.contains("stump");
+            clear(eraser ? Qt::black : Qt::white);
+            if (blender) {
+                pickTool("p1) Technical pen", Qt::black, 60);
+                paintWith(bar(440, 460, 350, 1, 1));
+            }
+            if (!pickTool(name, Qt::black)) {
+                check(false, "no tool " + name);
+                continue;
+            }
+            settle();
+            const QImage before = picture();
+            paintWith(bar(100, 800, 350, 0.3, 1));
+            settle();
+            int changed = 0;
+            const QImage after = picture();
+            for (int x = 0; x < 900; x++) {
+                for (int y = 200; y < 500; y++) changed += before.pixel(x, y) != after.pixel(x, y);
+            }
+            check(changed > 1000, QString("%1 paints (%2 pixels)").arg(name).arg(changed));
+        }
+
+        // acrylic covers: white over black, and no darker where strokes cross
+        clear(QColor(30, 30, 40));
+        pickTool("m2) Medium paint marker", Qt::white, 60);
+        paintWith(bar(100, 800, 200, 0.6, 0.6));
+        settle();
+        const qreal once = grey(picture(), QRect(300, 190, 300, 20));
+        paintWith(bar(100, 800, 200, 0.6, 0.6));
+        settle();
+        const qreal twice = grey(picture(), QRect(300, 190, 300, 20));
+        check(once > 235 && qAbs(once - twice) < 3, QString("paint marker covers: %1, second coat %2").arg(once).arg(twice));
+
+        // alcohol markers build up from stroke to stroke, but not within one
+        clear(Qt::white);
+        pickTool("n2) Chisel marker", QColor(90, 140, 220));
+        paintWith(bar(100, 800, 200, 0.6, 0.6));
+        settle();
+        const qreal first = grey(picture(), QRect(300, 190, 300, 20));
+        paintWith(bar(100, 800, 200, 0.6, 0.6));
+        settle();
+        const qreal second = grey(picture(), QRect(300, 190, 300, 20));
+        paintWith(bar(100, 800, 450, 0.6, 0.6) + bar(800, 100, 450, 0.6, 0.6));
+        settle();
+        const qreal backAndForth = grey(picture(), QRect(300, 440, 300, 20));
+        check(second < first - 15 && qAbs(backAndForth - first) < 3,
+              QString("alcohol marker: one coat %1, two %2, back and forth %3").arg(first).arg(second).arg(backAndForth));
+
+        // pencils: grain stays open going over it in one stroke, tilt makes them broad
+        clear(Qt::white);
+        const KisStudioPaper cold = paper("cold-press");
+        KisStudioPaper::setForImage(image(), cold);
+        pickTool("q3) 2B pencil", Qt::black, 60);
+        paintWith(bar(100, 800, 200, 0.4, 0.4, 58) + bar(800, 100, 200, 0.4, 0.4, 58) + bar(100, 800, 200, 0.4, 0.4, 58));
+        paintWith(bar(100, 800, 450, 0.4, 0.4));
+        settle();
+        const QImage pencil = picture();
+        const qreal g = grip(pencil, cold, QRect(200, 192, 500, 16));
+        check(g > 0.3, QString("pencil follows the paper after three passes -> %1").arg(g, 0, 'f', 2));
+        check(grey(pencil, QRect(300, 180, 300, 8)) < 245 && grey(pencil, QRect(300, 430, 300, 8)) > 250, "leaning the pencil shades broadly");
+
+        // paper is for dry tools: solid paint and tools with their own surface ignore it
+        pickTool("m2) Medium paint marker", Qt::black, 60);
+        paintWith(bar(100, 800, 600, 0.5, 0.5));
+        settle();
+        const qreal m = grip(picture(), cold, QRect(200, 590, 500, 20));
+        check(qAbs(m) < 0.1, QString("paint marker stays solid on paper -> %1").arg(m, 0, 'f', 2));
+        picture().save(m_out + "/tools-on-paper.png");
+        KisStudioPaper::setForImage(image(), KisStudioPaper());
+    }
+
     void testBrushImport()
     {
         const QDir folder(qEnvironmentVariable("KRITA_STUDIO_SELFTEST_BRUSHES"));
