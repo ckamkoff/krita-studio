@@ -76,14 +76,16 @@ jobs:
           sleep 5; shot 2-welcome
           adb shell input keycombination 113 42   # Ctrl+N
           sleep 10; shot 3-new-image
-          adb shell input keyevent 66       # Enter: create with the defaults
-          sleep 15; shot 4-canvas
+          adb shell input tap 1404 1859     # "Create"
+          sleep 20; shot 4-canvas
           for y in 1300 1450 1600 1750; do
             adb shell input stylus swipe 600 $y 1200 $((y + 60)) 700
           done
           sleep 5; shot 5-painted
           adb shell input keycombination 113 54   # Ctrl+Z
           sleep 3; shot 6-undone
+          adb shell input tap 776 20        # Settings menu
+          sleep 3; shot 7-settings-menu
 
       - name: Result
         if: always()
