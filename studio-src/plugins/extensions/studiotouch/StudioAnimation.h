@@ -10,12 +10,16 @@
 #include <QTimer>
 #include <QVariantList>
 
+#include <functional>
+
 #include <kis_types.h>
+#include <kundo2magicstring.h>
 
 class KisCanvas2;
 class KisImageAnimationInterface;
 class KisViewManager;
 class KUndo2Command;
+class KisKeyframeChannel;
 
 /**
  * State and frame editing for the animation strip (design section 12). Works
@@ -94,7 +98,13 @@ private:
     /// Index in m_drawings of the drawing on screen, or -1.
     int currentDrawing() const;
     KisNodeSP activePaintNode() const;
-    void run(KUndo2Command *command, int showFrame, int lastFrame);
+    /// The last frame when this many are added or removed, but never so short
+    /// that another layer loses a drawing.
+    int changedEnd(int frames) const;
+    void pushSettings(int fps, int end);
+    /// Runs an edit and the new length as one undo step.
+    void run(const KUndo2MagicString &title, std::function<void(KisKeyframeChannel *, KUndo2Command *)> edit,
+             int showFrame, int newEnd);
 
     QPointer<KisViewManager> m_view;
     KisImageWSP m_image;

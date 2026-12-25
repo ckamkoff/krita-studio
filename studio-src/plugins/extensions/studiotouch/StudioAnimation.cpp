@@ -14,6 +14,7 @@
 #include <KisPart.h>
 #include <KisPlaybackEngine.h>
 #include <KisViewManager.h>
+#include <commands_new/KisImageAnimSettingCommand.h>
 #include <kis_action.h>
 #include <kis_action_manager.h>
 #include <kis_canvas2.h>
@@ -26,6 +27,7 @@
 #include <kis_image_config.h>
 #include <kis_keyframe_channel.h>
 #include <kis_layer_properties_icons.h>
+#include <kis_layer_utils.h>
 #include <kis_node.h>
 #include <kis_node_manager.h>
 #include <kis_onion_skin_compositor.h>
@@ -126,7 +128,7 @@ int StudioAnimation::end() const
 void StudioAnimation::setEnd(int end)
 {
     if (interface() && end >= start()) {
-        interface()->setDocumentRangeEndFrame(end);
+        pushSettings(fps(), end);
     }
 }
 
@@ -138,8 +140,18 @@ int StudioAnimation::fps() const
 void StudioAnimation::setFps(int fps)
 {
     if (interface()) {
-        interface()->setFramerate(qBound(1, fps, 120));
+        pushSettings(qBound(1, fps, 120), end());
     }
+}
+
+void StudioAnimation::pushSettings(int fps, int end)
+{
+    // Taps in a row merge into one undo step, as in the timeline docker.
+    KisImageAnimSettingCommand *command = new KisImageAnimSettingCommand(interface(), {fps, start(), end});
+    KisProcessingApplicator applicator(m_image, nullptr, KisProcessingApplicator::NONE, KisImageSignalVector(),
+                                       command->text(), nullptr, command->id());
+    applicator.applyCommand(command);
+    applicator.end();
 }
 
 bool StudioAnimation::playing() const
@@ -263,38 +275,37 @@ KisNodeSP StudioAnimation::activePaintNode() const
     return node && node->inherits("KisPaintLayer") && node->isEditable(false) ? node : nullptr;
 }
 
-void StudioAnimation::run(KUndo2Command *command, int showFrame, int lastFrame)
+int StudioAnimation::changedEnd(int frames) const
+{
+    int wanted = end() + frames;
+    if (frames < 0) {
+        const KisNodeSP active = activePaintNode();
+        KisLayerUtils::recursiveApplyNodes(KisNodeSP(m_image->root()), [&wanted, active](KisNodeSP node) {
+            const QMap<QString, KisKeyframeChannel *> channels = node->keyframeChannels();
+            for (KisKeyframeChannel *channel : channels) {
+                if (node != active || channel->id() != RASTER) {
+                    wanted = qMax(wanted, channel->lastKeyframeTime());
+                }
+            }
+        });
+    }
+    return qMax(start(), wanted);
+}
+
+void StudioAnimation::run(const KUndo2MagicString &title,
+                          std::function<void(KisKeyframeChannel *, KUndo2Command *)> edit,
+                          int showFrame, int newEnd)
 {
     if (playing()) {
         togglePlay();
     }
-    if (lastFrame > end()) {
-        setEnd(lastFrame);
-    }
     m_showFrame = showFrame;
-    KisProcessingApplicator::runSingleCommandStroke(m_image, command, KisStrokeJobData::BARRIER,
-                                                    KisStrokeJobData::EXCLUSIVE);
-}
 
-void StudioAnimation::addDrawing(bool copy)
-{
     KisNodeSP node = activePaintNode();
-    if (!node) {
-        return;
-    }
-    const int current = currentDrawing();
-    // A layer without animation: what is on it becomes the drawing on frame 1.
-    const int shown = current < 0 ? 0 : m_drawings.at(current).toMap().value("time").toInt();
-    // Standing in the middle of a hold, the new drawing starts right there.
-    const int time = current >= 0 && frame() > shown ? frame() : shown + 1;
-    const bool taken = current + 1 < m_drawings.size() && current >= 0
-        && m_drawings.at(current + 1).toMap().value("time").toInt() == time;
-    const int last = m_drawings.isEmpty() ? 0 : m_drawings.last().toMap().value("time").toInt();
-
+    KisImageAnimationInterface *anim = interface();
+    const KisImageAnimSettingCommand::Settings settings {fps(), start(), newEnd};
     KUndo2Command *command = new KisCommandUtils::LambdaCommand(
-        copy ? kundo2_i18n("Duplicate Drawing") : kundo2_i18n("New Drawing"),
-        [node, shown, time, taken, copy]() mutable -> KUndo2Command * {
-            std::unique_ptr<KUndo2Command> undo(new KUndo2Command());
+        title, [node, anim, settings, edit]() mutable -> KUndo2Command * {
             if (!node->getKeyframeChannel(RASTER)) {
                 node->enableAnimation();
             }
@@ -302,84 +313,88 @@ void StudioAnimation::addDrawing(bool copy)
             if (!channel) {
                 return nullptr;
             }
-            if (taken) {
-                shiftDrawings(channel, time, 1, undo.get());
-            }
-            if (copy) {
-                channel->copyKeyframe(shown, time, undo.get());
-            } else {
-                channel->addKeyframe(time, undo.get());
-            }
+            std::unique_ptr<KUndo2Command> undo(new KUndo2Command());
+            edit(channel, undo.get());
+            KUndo2Command *length = new KisImageAnimSettingCommand(anim, settings);
+            length->redo();
+            new KisCommandUtils::SkipFirstRedoWrapper(length, undo.get());
             return undo.release();
         });
+    KisProcessingApplicator::runSingleCommandStroke(m_image, command, KisStrokeJobData::BARRIER,
+                                                    KisStrokeJobData::EXCLUSIVE);
+}
+
+void StudioAnimation::addDrawing(bool copy)
+{
+    if (!activePaintNode()) {
+        return;
+    }
+    const int current = currentDrawing();
+    // A layer without animation: what is on it becomes the drawing on frame 1.
+    const int shown = current < 0 ? 0 : m_drawings.at(current).toMap().value("time").toInt();
+    // Standing in the middle of a hold, the new drawing starts right there.
+    const int time = current >= 0 && frame() > shown ? frame() : shown + 1;
+    const bool taken = current >= 0 && current + 1 < m_drawings.size()
+        && m_drawings.at(current + 1).toMap().value("time").toInt() == time;
+
+    int newEnd = qMax(end(), time);
     if (!interface()->hasAnimation()) {
         // Krita starts every animation at 101 frames. Grow with the drawings
         // instead, so that play loops what is there.
-        setEnd(time);
+        newEnd = time;
+    } else if (taken) {
+        newEnd = changedEnd(1);
     }
-    run(command, time, taken ? qMax(time, last + 1) : time);
+    run(copy ? kundo2_i18n("Duplicate Drawing") : kundo2_i18n("New Drawing"),
+        [shown, time, taken, copy](KisKeyframeChannel *channel, KUndo2Command *undo) {
+            if (taken) {
+                shiftDrawings(channel, time, 1, undo);
+            }
+            if (copy) {
+                channel->copyKeyframe(shown, time, undo);
+            } else {
+                channel->addKeyframe(time, undo);
+            }
+        },
+        time, newEnd);
 }
 
 void StudioAnimation::changeHold(int frames)
 {
-    KisNodeSP node = activePaintNode();
     const int current = currentDrawing();
-    if (!node || current < 0 || !frames) {
+    if (!activePaintNode() || current < 0 || !frames) {
         return;
     }
     const int start = m_drawings.at(current).toMap().value("time").toInt();
-    if (current + 1 >= m_drawings.size()) {
-        // The last drawing lasts until the end of the animation.
-        setEnd(qMax(start, end() + frames));
-        setFrame(qMin(frame(), end()));
+    const int hold = m_drawings.at(current).toMap().value("hold").toInt();
+    if (hold + frames < 1) {
         return;
     }
-    const int next = m_drawings.at(current + 1).toMap().value("time").toInt();
-    if (next + frames <= start) {
-        return;
-    }
-    KUndo2Command *command = new KisCommandUtils::LambdaCommand(
-        kundo2_i18n("Change Hold"), [node, next, frames]() mutable -> KUndo2Command * {
-            KisKeyframeChannel *channel = node->getKeyframeChannel(RASTER);
-            if (!channel) {
-                return nullptr;
-            }
-            std::unique_ptr<KUndo2Command> undo(new KUndo2Command());
-            shiftDrawings(channel, next, frames, undo.get());
-            return undo.release();
-        });
-    run(command, start, m_drawings.last().toMap().value("time").toInt() + frames);
+    const int next = start + hold;
+    run(kundo2_i18n("Change Hold"),
+        [next, frames](KisKeyframeChannel *channel, KUndo2Command *undo) {
+            shiftDrawings(channel, next, frames, undo);
+        },
+        start, changedEnd(frames));
 }
 
 void StudioAnimation::removeDrawing()
 {
-    KisNodeSP node = activePaintNode();
     const int current = currentDrawing();
-    if (!node || current < 0) {
+    if (!activePaintNode() || current < 0) {
         return;
     }
     const int start = m_drawings.at(current).toMap().value("time").toInt();
-    const bool last = current + 1 >= m_drawings.size();
     const int hold = m_drawings.at(current).toMap().value("hold").toInt();
-    KUndo2Command *command = new KisCommandUtils::LambdaCommand(
-        kundo2_i18n("Remove Drawing"), [node, start, hold, last]() mutable -> KUndo2Command * {
-            KisKeyframeChannel *channel = node->getKeyframeChannel(RASTER);
-            if (!channel) {
-                return nullptr;
-            }
-            std::unique_ptr<KUndo2Command> undo(new KUndo2Command());
+    const bool last = current + 1 >= m_drawings.size();
+    const int show = last && current > 0 ? m_drawings.at(current - 1).toMap().value("time").toInt() : start;
+    run(kundo2_i18n("Remove Drawing"),
+        [start, hold](KisKeyframeChannel *channel, KUndo2Command *undo) {
             // Krita puts an empty drawing on frame 1 when that one goes.
-            channel->removeKeyframe(start, undo.get());
-            if (!last) {
-                shiftDrawings(channel, start + hold, -hold, undo.get());
-            }
-            return undo.release();
-        });
-    const int previous = current > 0 ? m_drawings.at(current - 1).toMap().value("time").toInt() : 0;
-    if (last) {
-        setEnd(qMax(previous, start - 1));
-    }
-    run(command, last ? previous : start, 0);
+            channel->removeKeyframe(start, undo);
+            shiftDrawings(channel, start + hold, -hold, undo);
+        },
+        show, m_drawings.size() > 1 ? changedEnd(-hold) : end());
 }
 
 // ------------------------------------------------------------ onion skins

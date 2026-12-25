@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Krita Studio <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 06:52:23 +0000
+Subject: [PATCH] Animation settings: no new undo step when a changed length is
+ shown
+
+Undoing a change of the clip length made the timeline docker's spin boxes
+push the same change again, so undo got stuck on 'Update Animation
+Settings'. The animation strip changes the length with every drawing and
+needs undo to work.
+---
+ plugins/dockers/animation/KisAnimTimelineDocker.cpp | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/plugins/dockers/animation/KisAnimTimelineDocker.cpp b/plugins/dockers/animation/KisAnimTimelineDocker.cpp
+index 8364e1a..b370bc4 100644
+--- a/plugins/dockers/animation/KisAnimTimelineDocker.cpp
++++ b/plugins/dockers/animation/KisAnimTimelineDocker.cpp
+@@ -453,6 +453,10 @@ void KisAnimTimelineDocker::setCanvas(KoCanvasBase * canvas)
+             int start = animInterface->documentPlaybackRange().start();
+             int end = animInterface->documentPlaybackRange().end();
+ 
++            // The value is already set: without blocking, the spin boxes would
++            // answer with another undo command, also while undoing.
++            QSignalBlocker startBlocker(m_d->titlebar->sbStartFrame);
++            QSignalBlocker endBlocker(m_d->titlebar->sbEndFrame);
+             m_d->titlebar->sbStartFrame->setValue(start);
+             m_d->titlebar->sbEndFrame->setValue(end);
+ 
+@@ -773,5 +777,6 @@ void KisAnimTimelineDocker::handleFrameRateChange()
+ 
+     KisImageAnimationInterface *animInterface = m_d->canvas->image()->animationInterface();
+ 
++    QSignalBlocker blocker(m_d->titlebar->sbFrameRate); // see sigDocumentRangeChanged
+     m_d->titlebar->sbFrameRate->setValue(animInterface->framerate());
+ }
+-- 
+2.43.0
+
