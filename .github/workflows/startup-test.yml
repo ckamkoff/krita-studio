@@ -89,7 +89,7 @@ jobs:
               adb shell "sed -i 's/^switch_$t=.*//; s/^\[KritaStudioTuning\]/&\nswitch_$t=true/' $rc"
             done
             adb shell am start -W -n "krita.studio/$activity"
-            sleep 40; adb shell input tap 924 1555; sleep 3
+            sleep 40; adb shell input tap 924 1590; sleep 3   # OK, lower by one checkbox
           fi
           adb shell input keycombination 113 42   # Ctrl+N
           sleep 10; shot 3-new-image
