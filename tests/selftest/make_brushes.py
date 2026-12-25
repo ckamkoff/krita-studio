@@ -56,7 +56,7 @@ def main(folder):
     rng = random.Random(5)
 
     leaf = Image.new("L", (300, 300))
-    ImageDraw.Draw(leaf).polygon([(150 + 45 * math.sin(t / 50 * math.pi) * (1 if t <= 50 else -1), 10 + 5.6 * (t if t <= 50 else 100 - t))
+    ImageDraw.Draw(leaf).polygon([(150 + 45 * math.sin(t / 50 * math.pi), 10 + 5.6 * (t if t <= 50 else 100 - t))
                                   for t in range(101)], fill=255)
     speckle = Image.effect_noise((256, 256), 130).filter(ImageFilter.GaussianBlur(1.2)).point(lambda v: max(0, min(255, (v - 118) * 14)))
     disc = Image.new("L", (400, 400))

@@ -71,6 +71,8 @@ private:
     QTimer m_holdTimer;
     KisSignalCompressor m_changeCompressor;
     QPointF m_holdPos;
+    int m_holdStart {0}; ///< how much of the stroke was drawn before the pen came to rest
+    QPointF m_penPos;
     qreal m_zoom {1.0};
     bool m_active {false};
 

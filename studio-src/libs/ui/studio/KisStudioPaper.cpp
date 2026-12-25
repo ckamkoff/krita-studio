@@ -14,6 +14,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPainter>
+#include <QRegularExpression>
 #include <QTransform>
 
 #include <klocalizedstring.h>
@@ -106,6 +107,21 @@ const DecodedPaper &decode(const KisStudioPaper &paper)
         cache->pattern->setMD5Sum(md5);
     }
     return *cache;
+}
+
+/**
+ * Pencils, chalks and the like. Many of them have no texture of their own,
+ * but a tip made from an image or a second, masking brush. Smooth pens and
+ * airbrushes have a generated tip, and so do a few pencils, which only their
+ * name gives away.
+ */
+bool isDryBrush(const KisPaintOpPresetSP &preset)
+{
+    static const QRegularExpression dryNames("pencil|graphite|chalk|charcoal|pastel|crayon|conte",
+                                             QRegularExpression::CaseInsensitiveOption);
+    const KisPaintOpSettingsSP settings = preset->settings();
+    return preset->name().contains(dryNames) || settings->getBool("MaskingBrush/Enabled", false)
+        || !settings->getString("brush_definition").contains(QLatin1String("auto_brush"));
 }
 }
 
@@ -233,7 +249,7 @@ void KisStudioPaper::applyToPreset(KisImageSP image, KisPaintOpPresetSP preset)
     KisPaintOpSettingsSP settings = preset->settings();
 
     // Order of KisTextureOptionData::TexturingMode, which lives in a plugin library
-    enum Mode { Multiply = 0, Subtract = 1, Lightness = 2, Gradient = 3, Height = 12 };
+    enum Mode { Multiply = 0, Subtract = 1, Lightness = 2, Gradient = 3, Height = 12, LinearHeightPhotoshop = 15 };
 
     const bool textured = settings->getBool("Texture/Pattern/Enabled", false);
     int mode = settings->getInt("Texture/Pattern/TexturingMode", Multiply);
@@ -243,7 +259,8 @@ void KisStudioPaper::applyToPreset(KisImageSP image, KisPaintOpPresetSP preset)
         if (mode == Lightness || mode == Gradient) return;
     } else {
         const QString engine = preset->paintOp().id();
-        if (!paper.allBrushes || (engine != "paintbrush" && engine != "colorsmudge")) return;
+        if (engine != "paintbrush" && engine != "colorsmudge") return;
+        if (!paper.allBrushes && !isDryBrush(preset)) return;
         if (settings->getString("CompositeOp") == COMPOSITE_ERASE || settings->getBool("EraserMode", false)) return;
     }
 
@@ -255,20 +272,26 @@ void KisStudioPaper::applyToPreset(KisImageSP image, KisPaintOpPresetSP preset)
     const KoResourceCacheInterfaceSP cache = settings->resourceCacheInterface();
 
     if (!textured) {
-        // Soft multiply whose depth fades with pressure: a light touch only
-        // catches the tooth, a heavy one fills it
-        mode = Multiply;
+        // Pressure decides how far the brush reaches down into the paper: a
+        // light touch only catches the high points, a heavy one fills all but
+        // the deepest valleys. Multiply can't do that, because the dabs of a
+        // stroke overlap and soon fill everything.
+        //
+        // Tips made from an image are faint in places already. The second
+        // variant thins them out there instead of losing them altogether.
+        const bool dry = isDryBrush(preset);
+        const QString reach = dry ? QStringLiteral("0,0.04;0.5,0.08;1,0.14;") : QStringLiteral("0,0.1;0.5,0.22;1,0.36;");
+        mode = dry ? LinearHeightPhotoshop : Height;
         settings->setProperty("Texture/Pattern/Enabled", true);
         settings->setProperty("Texture/Pattern/TexturingMode", mode);
-        settings->setProperty("Texture/Pattern/UseSoftTexturing", true);
+        settings->setProperty("Texture/Pattern/UseSoftTexturing", false);
         settings->setProperty("PressureTexture/Strength/", true);
         settings->setProperty("Texture/Strength/Value", 1.0);
         settings->setProperty("Texture/Strength/UseCurve", true);
         settings->setProperty("Texture/Strength/UseSameCurve", true);
-        settings->setProperty("Texture/Strength/commonCurve", "0,1;0.4,0.85;1,0.35;");
-        settings->setProperty(
-            "Texture/Strength/Sensor",
-            "<!DOCTYPE params><params id=\"pressure\"><curve>0,1;0.4,0.85;1,0.35;</curve></params>");
+        settings->setProperty("Texture/Strength/commonCurve", reach);
+        settings->setProperty("Texture/Strength/Sensor",
+                              QStringLiteral("<!DOCTYPE params><params id=\"pressure\"><curve>%1</curve></params>").arg(reach));
     }
 
     // Subtract and the four height modes keep paint where the texture is

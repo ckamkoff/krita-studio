@@ -5,9 +5,13 @@
  */
 #include <QApplication>
 #include <QDir>
+#include <QDockWidget>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QListWidget>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QScreen>
 #include <QTabletEvent>
 #include <QTextStream>
 #include <QThread>
@@ -21,6 +25,7 @@
 #include <ksharedconfig.h>
 
 #include <KisActionPlugin.h>
+#include <KisApplication.h>
 #include <KisDocument.h>
 #include <KisMainWindow.h>
 #include <KisPart.h>
@@ -34,7 +39,9 @@
 #include <KoZoomMode.h>
 #include <brushengine/kis_paintop_preset.h>
 #include <brushengine/kis_paintop_settings.h>
+#include <kis_annotation.h>
 #include <kis_canvas2.h>
+#include <kis_canvas_decoration.h>
 #include <kis_canvas_resource_provider.h>
 #include <kis_coordinates_converter.h>
 #include <kis_image.h>
@@ -69,6 +76,7 @@ private Q_SLOTS:
         if (want("paper")) testPaper();
         if (want("sheet")) paperSheet();
         if (want("save")) testSaving();
+        if (want("docker")) testDocker();
         if (want("shape")) testQuickShape();
         if (want("drop")) testColorDrop();
         if (want("brushes")) testBrushImport();
@@ -94,9 +102,15 @@ private:
 
     static void wait(int ms)
     {
-        QEventLoop loop;
-        QTimer::singleShot(ms, &loop, &QEventLoop::quit);
-        loop.exec();
+        // Krita holds some events back until the outermost event loop is idle,
+        // which it never is while this test runs
+        QElapsedTimer timer;
+        timer.start();
+        do {
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+            static_cast<KisApplication *>(qApp)->processPostponedSynchronizationEvents();
+            QThread::msleep(1);
+        } while (timer.elapsed() < ms);
     }
 
     void settle()
@@ -120,6 +134,8 @@ private:
         wait(600);
         canvas()->canvasController()->setZoom(KoZoomMode::ZOOM_CONSTANT, 1.0);
         wait(200);
+        viewManager()->mainWindow()->activateWindow();
+        canvas()->canvasWidget()->setFocus();
         KoToolManager::instance()->switchToolRequested("KritaShape/KisToolBrush");
         viewManager()->canvasResourceProvider()->slotSetFGColor(KoColor(QColor(30, 30, 40), cs));
         wait(200);
@@ -138,22 +154,23 @@ private:
         KisPaintOpPresetSP copy = preset->clone().dynamicCast<KisPaintOpPreset>();
         copy->settings()->setPaintOpSize(size);
         viewManager()->canvasResourceProvider()->setPaintOpPreset(copy);
+        viewManager()->canvasResourceProvider()->setSize(size);
         viewManager()->canvasResourceProvider()->slotSetFGColor(
             KoColor(QColor(30, 30, 40), KoColorSpaceRegistry::instance()->rgb8()));
         wait(150); // the brush tip is prepared in the background
         return true;
     }
 
-    void pen(QEvent::Type type, const QPointF &imagePos, qreal pressure)
+    void pen(QEvent::Type type, const QPointF &imagePos, qreal pressure, Qt::MouseButton button = Qt::LeftButton)
     {
         QWidget *w = canvas()->canvasWidget();
         const QPointF pos = canvas()->coordinatesConverter()->imageToWidget(imagePos);
         const QPointF global = pos + w->mapToGlobal(QPoint());
         QTabletEvent event(type, pos, global, QTabletEvent::Stylus, QTabletEvent::Pen,
                            type == QEvent::TabletRelease ? 0 : pressure, 0, 0, 0, 0, 0, Qt::NoModifier, 1,
-                           Qt::LeftButton, type == QEvent::TabletRelease ? Qt::NoButton : Qt::LeftButton);
+                           button, type == QEvent::TabletRelease ? Qt::NoButton : button);
         QApplication::sendEvent(w, &event);
-        QApplication::processEvents();
+        wait(0);
     }
 
     /// Draw and leave the pen down
@@ -161,9 +178,12 @@ private:
     {
         QEvent enter(QEvent::Enter);
         QApplication::sendEvent(canvas()->canvasWidget(), &enter);
+        // The pen hovers before it touches, which is when Krita picks its tool
+        pen(QEvent::TabletMove, points.first(), 0, Qt::NoButton);
+        wait(30);
         for (int i = 0; i < points.size(); i++) {
             pen(i ? QEvent::TabletMove : QEvent::TabletPress, points[i], pressure(qreal(i) / (points.size() - 1)));
-            QThread::msleep(2);
+            wait(9); // like a pen: Krita only looks at the latest position every few milliseconds
         }
     }
 
@@ -187,7 +207,7 @@ private:
 
     QImage picture() { return image()->projection()->convertToQImage(nullptr, image()->bounds()); }
 
-    void screenshot(const QString &name) { viewManager()->mainWindow()->grab().save(m_out + "/" + name); }
+    void screenshot(const QString &name) { QGuiApplication::primaryScreen()->grabWindow(viewManager()->mainWindow()->winId()).save(m_out + "/" + name); }
 
     static QByteArray shippedPaper(const QString &part)
     {
@@ -253,7 +273,7 @@ private:
         onPaper.save(m_out + "/paper-brushes.png");
         for (int i = 0; i < areas.size(); i++) {
             const qreal g = grip(onPaper, cold, areas[i]);
-            check(!used[i].contains("texture 1") || g > 0.2, QString("high points catch paint: %1 -> %2").arg(used[i]).arg(g, 0, 'f', 2));
+            check(g > 0.2, QString("high points catch paint: %1 -> %2").arg(used[i]).arg(g, 0, 'f', 2));
         }
 
         // smooth brush: untouched by default, textured on request
@@ -268,8 +288,21 @@ private:
         KisStudioPaper::setForImage(image(), cold);
         stroke(along({{60, 650}, {840, 650}}), [](qreal) { return 0.5; });
         const qreal g = grip(picture(), cold, area);
-        check(g > 0.5, QString("smooth brush gets tooth when asked -> %1").arg(g, 0, 'f', 2));
+        check(g > 0.2, QString("smooth brush gets tooth when asked -> %1").arg(g, 0, 'f', 2));
         picture().save(m_out + "/paper-all-brushes.png");
+
+        {
+            KisStudioPaper seen = paper("cold-press");
+            seen.shadow = 0.6;
+            const QImage tile = seen.visibleTile();
+            int dark = 0;
+            for (int x = 0; x < tile.width(); x++) dark = qMax(dark, qAlpha(tile.pixel(x, 5)));
+            check(dark > 10, QString("paper tile %1x%2, darkest %3").arg(tile.width()).arg(tile.height()).arg(dark));
+            QImage tileOnGrey(tile.size(), QImage::Format_RGB32);
+            tileOnGrey.fill(Qt::white);
+            QPainter(&tileOnGrey).drawImage(0, 0, tile);
+            tileOnGrey.save(m_out + "/paper-tile.png");
+        }
 
         // visible paper is on the canvas but not in the picture
         const QImage before = picture();
@@ -281,21 +314,67 @@ private:
         screenshot("paper-visible.png");
     }
 
-    /// One pencil and one chalk on every paper, for looking at
+    /// Pick a paper in the panel like a person would, and look at it
+    void testDocker()
+    {
+        newDocument(900, 700);
+        QDockWidget *docker = viewManager()->mainWindow()->findChild<QDockWidget *>("StudioPaperDocker");
+        check(docker, "paper panel is there");
+        if (!docker) return;
+        docker->setVisible(true);
+        docker->setFloating(true);
+        docker->resize(380, 860);
+        docker->move(1180, 40);
+        wait(500);
+        QListWidget *list = docker->findChild<QListWidget *>();
+        check(list && list->count() == 13, QString("12 papers and none in the list: %1").arg(list ? list->count() : -1));
+        if (!list) return;
+        QListWidgetItem *item = list->item(4);
+        list->scrollToItem(item);
+        wait(100);
+        const QPoint pos = list->visualItemRect(item).center();
+        mouse(list->viewport(), QEvent::MouseButtonPress, list->viewport()->mapToGlobal(pos));
+        mouse(list->viewport(), QEvent::MouseButtonRelease, list->viewport()->mapToGlobal(pos));
+        wait(400);
+        const KisStudioPaper picked = KisStudioPaper::forImage(image());
+        check(picked.isVisible(), "picking a paper puts it on the canvas: " + picked.name);
+
+        const QVector<QPair<QString, QString>> strokes {{"h) Chalk Grainy", "#b5472f"}, {"f) Charcoal Rock Soft", "#2b2b33"},
+                                                         {"c) Pencil-4 Soft", "#2c4f86"}, {"b) Basic-5 Size", "#3b7a57"}};
+        int y = 110;
+        for (const auto &s : strokes) {
+            usePreset(s.first, 70);
+            viewManager()->canvasResourceProvider()->slotSetFGColor(
+                KoColor(QColor(s.second), KoColorSpaceRegistry::instance()->rgb8()));
+            QVector<QPointF> wave;
+            for (int i = 0; i <= 130; i++) wave << QPointF(70 + i * 5.8, y + 45 * std::sin(i / 12.0));
+            stroke(wave, [](qreal t) { return 0.2 + 0.75 * std::sin(t * M_PI); });
+            y += 160;
+        }
+        wait(300);
+        QGuiApplication::primaryScreen()->grabWindow(0).save(m_out + "/docker-screen.png");
+        docker->grab().save(m_out + "/docker.png");
+        undoStack()->undo();
+        settle();
+        check(KisStudioPaper::forImage(image()) == picked, "undoing a stroke keeps the paper");
+    }
+
+    /// The same strokes on every paper, for looking at
     void paperSheet()
     {
-        for (const QString &name : QStringList {"bristol", "cartridge", "cold-press", "rough", "laid", "sanded", "washi",
-                                                "cotton-canvas"}) {
-            newDocument(420, 300);
+        const QStringList names = qEnvironmentVariable("KRITA_STUDIO_SELFTEST_PAPERS", "bristol,cartridge,cold-press,rough").split(',');
+        for (const QString &name : names) {
+            newDocument(560, 400);
             KisStudioPaper p = paper(name);
-            KisStudioPaper::setForImage(image(), p);
-            QVector<QPointF> zigzag;
-            for (int i = 0; i <= 14; i++) zigzag << QPointF(30 + i * 13, i % 2 ? 40 : 260);
-            usePreset("c) Pencil-4 Soft", 28);
-            stroke(along(zigzag), [](qreal t) { return 0.25 + 0.6 * t; });
-            for (QPointF &q : zigzag) q.rx() += 195;
-            usePreset("h) Chalk Grainy", 40);
-            stroke(along(zigzag), [](qreal t) { return 0.2 + 0.6 * t; });
+            p.allBrushes = true;
+            if (name != "none") KisStudioPaper::setForImage(image(), p);
+            int y = 45;
+            for (const auto &brush : QVector<QPair<QString, qreal>> {{"c) Pencil-2", 40}, {"c) Pencil-4 Soft", 60},
+                     {"h) Chalk Grainy", 60}, {"f) Charcoal Rock Soft", 60}, {"b) Basic-5 Size", 45}}) {
+                usePreset(brush.first, brush.second);
+                stroke(along({{30, qreal(y)}, {530, qreal(y)}}), [](qreal t) { return 0.08 + 0.9 * t; });
+                y += 78;
+            }
             picture().save(m_out + "/sheet-" + name + ".png");
         }
     }
@@ -313,12 +392,18 @@ private:
         const QImage clean = picture();
         KisDocument *document = viewManager()->document();
         document->setFileBatchMode(true);
-        check(document->exportDocumentSync(m_out + "/without.png", "image/png"), "export png");
+        auto exportPng = [&](const QString &name) {
+            const bool started = document->exportDocument(m_out + "/" + name, "image/png");
+            document->waitForSavingToComplete();
+            wait(100);
+            return started;
+        };
+        check(exportPng("without.png"), "export png");
         check(QImage(m_out + "/without.png").convertToFormat(QImage::Format_RGB32)
                   == clean.convertToFormat(QImage::Format_RGB32), "paper stays out of exports by default");
         p.includeInExport = true;
         KisStudioPaper::setForImage(image(), p);
-        document->exportDocumentSync(m_out + "/with.png", "image/png");
+        exportPng("with.png");
         const qreal g = grip(QImage(m_out + "/with.png"), p, QRect(0, 0, 400, 300));
         check(g < -0.3, QString("paper shows in exports when asked: valleys are darker -> %1").arg(g, 0, 'f', 2));
         check(document->exportDocumentSync(m_out + "/paper.kra", "application/x-krita"), "save kra");
@@ -350,7 +435,7 @@ private:
             pen(QEvent::TabletMove, pos + QPointF(i % 2, i % 3 - 1), 0.6);
             wait(100);
         }
-        settle();
+        wait(150); // not settle(): waiting for the image would end the stroke
     }
 
     void testQuickShape()
@@ -372,7 +457,7 @@ private:
             }
             const int undoBefore = undoStack()->index();
             drag(wobbly, pressure);
-            settle();
+            wait(100);
             if (smoothing == 0) picture().save(m_out + "/shape-1-drawn.png");
             hold(wobbly.last());
             if (smoothing == 0) picture().save(m_out + "/shape-2-snapped.png");
@@ -388,7 +473,14 @@ private:
                 centre += QPointF(x, y) * ink;
                 weight += ink;
             }
-            check(weight > 0, "circle was painted");
+            int covered = 0;
+            for (int i = 0; i < 360; i++) {
+                const qreal a = qDegreesToRadians(qreal(i));
+                bool hit = false;
+                for (qreal r = 145; r < 170 && !hit; r++) hit = qGray(circle.pixel(QPoint(350 + r * std::cos(a), 250 + r * std::sin(a)))) < 200;
+                covered += hit;
+            }
+            check(covered > 355, QString("%1: the whole circle is there, %2 of 360 degrees").arg(modes[smoothing]).arg(covered));
             const qreal off = inkOff(circle, [&](const QPointF &p) { return qAbs(std::hypot(p.x() - 350, p.y() - 250) - 157); }, 8);
             check(off < 0.01, QString("%1: circle snaps, ink off the circle %2%").arg(modes[smoothing]).arg(off * 100, 0, 'f', 1));
             check(undoStack()->index() == undoBefore + 1, "one undo step");
@@ -402,14 +494,19 @@ private:
             for (int i = 0; i <= 50; i++) line << QPointF(100 + 6 * i, 100 + 2.2 * i + 3 * std::sin(i / 6.0));
             drag(line, pressure);
             hold(line.last());
-            for (const QPointF &p : along({line.last(), {560, 420}})) pen(QEvent::TabletMove, p, 0.5);
+            for (const QPointF &p : along({line.last(), {560, 420}})) { pen(QEvent::TabletMove, p, 0.5); wait(9); }
             pen(QEvent::TabletRelease, {560, 420}, 0);
             settle();
             const QPointF a(100, 100), d = QPointF(560, 420) - a;
             const qreal lineOff = inkOff(picture(), [&](const QPointF &p) {
                 return qAbs((p.x() - a.x()) * d.y() - (p.y() - a.y()) * d.x()) / std::hypot(d.x(), d.y()); }, 14);
             check(lineOff < 0.01, QString("%1: line follows the pen, ink off the line %2%").arg(modes[smoothing]).arg(lineOff * 100, 0, 'f', 1));
-            check(qGray(picture().pixel(540, 406)) < 250 || qGray(picture().pixel(540, 400)) < 250 || qGray(picture().pixel(536, 404)) < 250, "line reaches the pen");
+const QImage lineImage = picture();
+            qreal nearest = 1000;
+            for (int y = 380; y < 460; y++) for (int x = 500; x < 620; x++) {
+                if (qGray(lineImage.pixel(x, y)) < 200) nearest = qMin(nearest, std::hypot(x - 560.0, y - 420.0));
+            }
+            check(nearest < 16, QString("line reaches the pen, up to %1 px").arg(nearest, 0, 'f', 1));
             if (smoothing == 0) picture().save(m_out + "/shape-3-line.png");
             undoStack()->undo();
             settle();

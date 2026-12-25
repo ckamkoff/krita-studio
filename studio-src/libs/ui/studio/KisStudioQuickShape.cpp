@@ -68,6 +68,7 @@ void KisStudioQuickShape::strokeStarted(const KisPaintInformation &info, qreal z
     m_stroke.clear();
     m_stroke << info;
     m_holdPos = info.pos();
+    m_holdStart = 0;
 }
 
 bool KisStudioQuickShape::strokeMoved(const KisPaintInformation &info)
@@ -97,9 +98,11 @@ bool KisStudioQuickShape::strokeMoved(const KisPaintInformation &info)
     }
 
     if (m_config.enabled) {
+        m_penPos = info.pos();
         m_stroke << info;
         if (!m_holdTimer.isActive() || kisDistance(m_holdPos, info.pos()) * m_zoom > holdRadius) {
             m_holdPos = info.pos();
+            m_holdStart = m_stroke.size();
             m_holdTimer.start(m_config.holdTime);
         }
     }
@@ -109,6 +112,10 @@ bool KisStudioQuickShape::strokeMoved(const KisPaintInformation &info)
 void KisStudioQuickShape::slotHeld()
 {
     if (!m_active || m_shape.isValid()) return;
+
+    // The trembling while holding isn't part of the drawing, and neither is
+    // the pressure it was done with
+    if (m_holdStart >= 2) m_stroke.resize(m_holdStart);
 
     QVector<QPointF> points;
     points.reserve(m_stroke.size());
@@ -121,7 +128,7 @@ void KisStudioQuickShape::slotHeld()
     m_recognized = KisStudioShapeRecognizer::recognize(points, options);
     if (m_recognized.isValid()) {
         m_shape = m_recognized;
-        m_penAtSnap = m_stroke.last().pos();
+        m_penAtSnap = m_penPos;
         Q_EMIT sigShapeChanged();
     }
 }

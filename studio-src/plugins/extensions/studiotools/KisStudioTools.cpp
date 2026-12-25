@@ -9,6 +9,7 @@
 #include <QWidgetAction>
 
 #include <kactioncollection.h>
+#include <klocalizedstring.h>
 #include <kpluginfactory.h>
 
 #include <KisViewManager.h>
@@ -35,6 +36,13 @@ KisStudioTools::KisStudioTools(QObject *parent, const QVariantList &)
     for (KisAction *action : {m_quickShape, m_straightRuler, m_paperEnabled}) {
         action->setCheckable(true);
     }
+
+    // Shown under these headings in the Studio panel of the touch interface
+    m_paperEnabled->setProperty("studioTouchSection", i18n("Paper"));
+    m_quickShape->setProperty("studioTouchSection", i18n("Shapes"));
+    m_quickShape->setProperty("studioTouchOrder", 1);
+    m_straightRuler->setProperty("studioTouchSection", i18n("Shapes"));
+    m_straightRuler->setProperty("studioTouchOrder", 2);
 
     connect(m_quickShape, &QAction::triggered, this, [](bool checked) {
         KisStudioQuickShapeConfig config = KisStudioQuickShapeConfig::load();

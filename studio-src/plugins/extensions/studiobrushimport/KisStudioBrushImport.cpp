@@ -33,6 +33,8 @@ KisStudioBrushImport::KisStudioBrushImport(QObject *parent, const QVariantList &
 {
     setObjectName("KisStudioBrushImport");
     KisAction *action = createAction("studio_import_procreate");
+    // Its heading in the Studio panel of the touch interface
+    action->setProperty("studioTouchSection", i18n("Brushes"));
     connect(action, SIGNAL(triggered()), SLOT(slotImport()));
 }
 
