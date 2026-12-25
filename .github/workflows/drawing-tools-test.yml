@@ -15,7 +15,7 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "51835961994"   # the "Android arm64" run whose APK to test
+  RUN_ID: "51837928442"   # the "Android arm64" run whose APK to test
   ANDROID_SERIAL: localhost:5555
 
 jobs:
@@ -89,10 +89,14 @@ jobs:
           brush 1252 1327 641 07-pencils; stroke 1200          # Shading pencil
           brush 496 1138 400 08-crayons; stroke 1350
           brush 1336 1138 400 09-pens; stroke 1500
-          tap 1672 80 6; tap 1339 758; tap 1672 80             # "Cartridge sketch" paper
+          tap 1672 80 6; tap 1339 1040; tap 1672 80             # "Cartridge sketch" paper
           brush 1084 1327 641 10-paint-markers; stroke 1700
           brush 1252 1327 641 11-pencils; stroke 1850
           brush 916 1138 400 12-ink-markers; stroke 2000
+          brush 1084 1705 400 12b-paint-markers; stroke 2150   # Dry paint marker
+          brush 1084 1516 641 12c-paint-markers; stroke 2300   # Wet paint marker
+          brush 1168 1138 400 12d-helpers; stroke 1390         # Blending stump, along the charcoal
+          brush 1168 1327 400 12e-helpers; stroke 1740         # Eraser, along the paint marker
           shot 13-strokes
 
           # The app replaces an older copy of our bundle when it starts
@@ -130,7 +134,7 @@ jobs:
           # small copies of the pictures, readable from the log
           for f in out/*.png; do
             case "$f" in
-              *-strokes*|*stroke-again*) size=(-crop 900x1500+400+800 +repage) ;;
+              *-strokes*|*stroke-again*) size=(-crop 900x1700+400+800 +repage) ;;
               *) size=(-resize 1100x1100) ;;
             esac
             echo "PICTURE $f"; convert "$f" "${size[@]}" -quality 60 jpg:- | base64 -w 0; echo
