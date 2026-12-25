@@ -1,0 +1,22 @@
+{
+    "bar": [
+        "KisToolTransform",
+        "KisToolSelectOutline",
+        "KritaFill/KisToolFill"
+    ],
+    "rail": [
+        "studio:sample",
+        "edit_undo",
+        "edit_redo"
+    ],
+    "radial": [
+        "studio:eraser",
+        "edit_redo",
+        "studio:color",
+        "mirror_canvas",
+        "studio:layers",
+        "reset_display",
+        "studio:sample",
+        "edit_undo"
+    ]
+}

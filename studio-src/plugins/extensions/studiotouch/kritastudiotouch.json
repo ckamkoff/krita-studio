@@ -1,0 +1,9 @@
+{
+    "Id": "Krita Studio Touch Interface",
+    "Type": "Service",
+    "X-KDE-Library": "kritastudiotouch",
+    "X-KDE-ServiceTypes": [
+        "Krita/ViewPlugin"
+    ],
+    "X-Krita-Version": "28"
+}

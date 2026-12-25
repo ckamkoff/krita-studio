@@ -1,0 +1,33 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+<qresource prefix="/studiotouch">
+    <file>layout.json</file>
+    <file>qml/Theme.qml</file>
+    <file>qml/qmldir</file>
+    <file>icons/alpha-lock.svg</file>
+    <file>icons/color-drop.svg</file>
+    <file>qml/Pill.qml</file>
+    <file>qml/IconButton.qml</file>
+    <file>qml/TextButton.qml</file>
+    <file>qml/SearchField.qml</file>
+    <file>qml/ValueSlider.qml</file>
+    <file>qml/ToggleRow.qml</file>
+    <file>qml/RailSlider.qml</file>
+    <file>qml/MenuPill.qml</file>
+    <file>qml/ToolPill.qml</file>
+    <file>qml/Rail.qml</file>
+    <file>qml/Hud.qml</file>
+    <file>qml/HudState.qml</file>
+    <file>qml/FocusTab.qml</file>
+    <file>qml/Panel.qml</file>
+    <file>qml/BrushesPanel.qml</file>
+    <file>qml/LayersPanel.qml</file>
+    <file>qml/ColorPanel.qml</file>
+    <file>qml/ToolsPanel.qml</file>
+    <file>qml/CommandsPanel.qml</file>
+    <file>qml/FeaturesPanel.qml</file>
+    <file>qml/SettingsPanel.qml</file>
+    <file>qml/RadialMenu.qml</file>
+    <file>qml/AnimationStrip.qml</file>
+</qresource>
+</RCC>
