@@ -26,6 +26,7 @@
 #include <KisMainWindow.h>
 #include <KisViewManager.h>
 #include <kis_action.h>
+#include <kis_config.h>
 
 K_PLUGIN_FACTORY_WITH_JSON(StudioTouchPluginFactory, "kritastudiotouch.json", registerPlugin<StudioTouchPlugin>();)
 
@@ -109,13 +110,13 @@ bool StudioTouchPlugin::eventFilter(QObject *watched, QEvent *event)
     if (event->type() == QEvent::Show && watched == window()) {
         slotViewChanged();
 #ifdef Q_OS_ANDROID
-        // Android's own bars come back when Krita hides and shows its window
-        // after opening a document, although the window still counts as full
-        // screen. Only a change of the state hides them again.
+        // After opening a document Krita hides and shows its window. On Android
+        // QWidget::show() means showMaximized(), which ends the full screen of
+        // canvas-only mode and brings back Android's own bars.
         QTimer::singleShot(200, this, [this] {
             KisMainWindow *w = window();
-            if (w && w->isVisible() && w->isFullScreen() && m_canvasOnly && m_canvasOnly->isChecked()) {
-                w->setWindowState(w->windowState() & ~Qt::WindowFullScreen);
+            if (w && w->isVisible() && !w->isFullScreen() && m_canvasOnly && m_canvasOnly->isChecked()
+                && KisConfig(true).hideTitlebarFullscreen()) {
                 w->setWindowState(w->windowState() | Qt::WindowFullScreen);
             }
         });
