@@ -449,6 +449,16 @@ private:
         auto find = [&](const QString &text) {
             QQuickItem *item = findItem(panel->rootObject(), text);
             check(item, "in the panel: " + text);
+            for (QQuickItem *view = item ? item->parentItem() : nullptr; view; view = view->parentItem()) {
+                // As a finger would: move the panel until the whole row can be seen
+                if (!view->inherits("QQuickFlickable") || view->property("contentHeight").toReal() <= view->height()) continue;
+                const qreal bottom = view->mapFromItem(item, QPointF(0, item->height())).y();
+                const qreal top = view->mapFromItem(item, QPointF()).y();
+                const qreal move = top < 0 ? top : qMax(0.0, bottom - view->height());
+                view->setProperty("contentY", view->property("contentY").toReal() + move);
+                wait(100);
+                break;
+            }
             return item;
         };
         auto drag = [&](QQuickItem *item, QPointF from, QPointF to) {
@@ -580,6 +590,9 @@ private:
         check(!bridge->property("penOnly").toBool(), "and fingers too after the switch");
         bridge->setProperty("penOnly", true);
 
+        QMetaObject::invokeMethod(bridge, "togglePanel", Q_ARG(QString, "brushes"));
+        wait(2500);
+        QGuiApplication::primaryScreen()->grabWindow(0).save(m_out + "/editor-brushes.png");
         QMetaObject::invokeMethod(bridge, "togglePanel", Q_ARG(QString, "brush"));
         wait(1500);
         auto screen = [&](const QString &name) {

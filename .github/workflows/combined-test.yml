@@ -7,7 +7,7 @@ name: Combined app test
 
 on:
   push:
-    branches: [integration]
+    branches: [integration, m8-refinements]
     paths: [.github/workflows/combined-test.yml]
 
 permissions:
@@ -15,7 +15,7 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "51818391794"   # the "Android arm64" run whose APK to test
+  RUN_ID: "51837928442"   # the "Android arm64" run whose APK to test
   ANDROID_SERIAL: localhost:5555
 
 jobs:
@@ -66,6 +66,15 @@ jobs:
           adb shell appops set krita.studio MANAGE_EXTERNAL_STORAGE allow || true
           adb logcat -c
           adb shell settings put secure immersive_mode_confirmations confirmed
+          # what the learning app would leave: four assignments
+          for a in still-life hands perspective gesture; do
+            mkdir -p "learning-exchange/in/$a"
+            echo '{"title": "Study: '$a'", "width": 1600, "height": 1200}' > "learning-exchange/in/$a/assignment.json"
+            echo "One light, thirty minutes." > "learning-exchange/in/$a/brief.md"
+            convert -size 600x400 gradient:orange-navy "learning-exchange/in/$a/reference.png"
+          done
+          adb shell mkdir -p '"/sdcard/Krita Studio"'
+          adb push learning-exchange "/sdcard/Krita Studio/"
           activity="$(aapt dump badging a.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p")"
           adb shell am start -W -n "krita.studio/$activity"
           mkdir -p out
@@ -80,24 +89,34 @@ jobs:
           stroke() { adb shell input stylus swipe 600 "$1" 1200 "$(($1 + 60))" 700; }
           stroke 900; sleep 3; shot 05-first-stroke
           stroke 1050; stroke 1200; sleep 3; shot 06-more-strokes
+          adb shell input tap 1384 80       # the brush again: all brushes
+          sleep 6; shot 06b-studio-panel-brushes
+          adb shell input tap 1705 224      # "Edit brush"
+          sleep 5; shot 06c-studio-panel-brush
+          adb shell input stylus swipe 960 2080 1700 2080 700   # on the test pad
+          adb shell input stylus swipe 960 2250 1700 2250 700
+          sleep 3; shot 06d-studio-panel-brush-pad
+          adb shell input tap 1384 80
+          sleep 2; shot 06e-panel-closed
           adb shell screencap -p /sdcard/Pictures/my-paper.png   # something to import later
           adb shell input tap 1672 80       # Studio panel: paper and QuickShape
           sleep 6; shot 07-studio-panel
-          adb shell input swipe 1700 520 1150 520 800    # the other papers
-          sleep 2; adb shell input swipe 1700 520 1150 520 800
+          adb shell input swipe 1700 802 1150 802 800    # the other papers
+          sleep 2; adb shell input swipe 1700 802 1150 802 800
           sleep 3; shot 07b-studio-panel-more-papers
-          adb shell input swipe 1150 520 1700 520 300
-          adb shell input swipe 1150 520 1700 520 300
-          sleep 3; adb shell input tap 1339 758          # "Cartridge sketch"
+          adb shell input swipe 1150 802 1700 802 300
+          adb shell input swipe 1150 802 1700 802 300
+          sleep 3; adb shell input tap 1339 1040         # "Cartridge sketch"
           sleep 4; shot 07c-studio-panel-paper
-          adb shell input swipe 1366 1212 1700 1212 800  # "Grain size"
+          adb shell input swipe 1366 1494 1700 1494 800  # "Grain size"
           sleep 3; shot 07d-studio-panel-grain-size
-          adb shell input tap 1226 972                   # "Import"
+          adb shell input tap 1226 1254                  # "Import"
           sleep 8; shot 07e-import
           adb shell dumpsys activity activities | grep -m3 -i resumed
           adb shell input tap 255 584                    # my-paper.png
           sleep 6; shot 07f-studio-panel-after-import
           adb shell input swipe 1400 1500 1400 700 1500  # the rest of the panel
+          sleep 1; adb shell input swipe 1400 1500 1400 700 1500
           sleep 3; adb shell input tap 1751 939          # "Give smooth brushes tooth too"
           sleep 2; shot 07g-studio-panel-end
           adb shell input tap 1672 80
@@ -126,6 +145,19 @@ jobs:
           adb shell input stylus swipe 600 900 1200 1000 700
           adb shell input stylus swipe 600 1100 1200 1200 700
           sleep 3; shot 15-stroke-on-recovered
+          adb shell input tap 1672 80       # Studio panel
+          sleep 4; adb shell input tap 1420 384     # "Assignments (4)"
+          sleep 3; shot 16-studio-panel-assignments
+          adb shell input tap 1420 500      # the first one
+          sleep 20; shot 17-assignment-open
+          adb shell input stylus swipe 600 1300 1000 1500 700
+          sleep 3; adb shell input tap 1672 80; sleep 4; shot 17b-studio-panel-assignment
+          adb shell input tap 1613 540      # "Hand in"
+          sleep 10; shot 18-studio-panel-handed-in
+          adb shell 'cat "/sdcard/Krita Studio/learning-exchange/out/"*/result.json' || true
+          adb shell input tap 1420 280      # "Share picture"
+          sleep 8; shot 19-share
+          adb shell dumpsys activity activities | grep -m3 -i resumed
 
       - name: Result
         if: always()
