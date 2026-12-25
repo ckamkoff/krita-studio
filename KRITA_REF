@@ -2,7 +2,7 @@
 #
 # Krita 5.3.x (Qt5) and 6.0.x (Qt6) are built from the same source and share
 # one git tag per release, named after the 6.0 version. Built against Qt5
-# (as Android always is), tag v6.0.5 produces Krita 5.3.5.
+# (as Android always is), tag v6.0.5.1 produces Krita 5.3.5.1.
 #
 # KRITA_TAG     the upstream tag
 # KRITA_COMMIT  the commit the tag must resolve to (the build fails otherwise)
@@ -11,6 +11,6 @@
 # KRITA_REPO    KDE's official GitHub mirror; invent.kde.org refuses GitHub
 #               Actions runners. The commit check makes the source identical.
 KRITA_REPO=https://github.com/KDE/krita.git
-KRITA_TAG=v6.0.5
-KRITA_COMMIT=1706bc8e0469b330017001fe9ddf89ddbfe15950
-KRITA_VERSION=5.3.5
+KRITA_TAG=v6.0.5.1
+KRITA_COMMIT=7e0ee5c76c91aa4e73d6c8291a0a6b5882561e94
+KRITA_VERSION=5.3.5.1

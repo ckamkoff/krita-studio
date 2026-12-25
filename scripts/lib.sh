@@ -36,10 +36,11 @@ export KDECI_CACHE_PATH="${KDECI_CACHE_PATH:-$REPO_ROOT/_work/cache/artifacts/}"
 export KDECI_CC_CACHE="${KDECI_CC_CACHE:-$REPO_ROOT/_work/cache/ccache/}"
 export STUDIO_OUT="${STUDIO_OUT:-$REPO_ROOT/_out}"
 
-# Krita's Qt5 version from KRITA_REF, e.g. 5.3.5 -> 5 3 5
+# Krita's Qt5 version from KRITA_REF, e.g. 5.3.5 -> 5 3 5. Krita's occasional
+# fourth part (5.3.5.1) is left out: our own fourth part is the build number.
 krita_version_parts() {
   local v="$KRITA_VERSION"
-  IFS=. read -r KRITA_V_MAJOR KRITA_V_MINOR KRITA_V_PATCH <<<"$v"
+  IFS=. read -r KRITA_V_MAJOR KRITA_V_MINOR KRITA_V_PATCH _ <<<"$v"
   export KRITA_V_MAJOR KRITA_V_MINOR KRITA_V_PATCH
 }
 
