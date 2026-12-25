@@ -50,6 +50,8 @@ adb push "$HERE/studio_smoke" "$HERE/studio_smoke.desktop" "$F/share/krita/pykri
 X="/data/media/0/Android/data/$PKG/files"; RC="$X/settings/kritarc"
 adb shell "ls -la $X/settings" || true
 adb pull "$RC" "$T/kritarc" 2>/dev/null || : > "$T/kritarc"
+echo "== plugins a fresh install switches on"; sed -n '/^\[python\]/,/^\[/p' "$T/kritarc" | grep '^enable' || echo "none"
+adb shell "find $F $X -name kritarc"
 mods="$(adb shell "cat $F/share/krita/pykrita/*.desktop" | tr -d '\r' | sed -n 's/^X-KDE-Library=//p' | sort -u)"
 python3 - "$T/kritarc" $mods <<'P'
 import sys
