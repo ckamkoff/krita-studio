@@ -32,11 +32,11 @@ tap() {
   local b
   adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
   b="$(adb shell cat /data/local/tmp/ui.xml 2>/dev/null | tr '>' '\n' | grep -iE "text=\"($1)\"" | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | head -1)" || true
-  [ -n "$b" ] || return 0
+  [ -n "$b" ] || return 1
   set -- $b; echo "tap $((($1 + $3) / 2)) $((($2 + $4) / 2))"
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 3
 }
-tap close; tap ok; tap ok; snap first-start-ready
+tap close || true; tap ok || true; tap ok || true; snap first-start-ready
 adb shell input keyevent HOME; sleep 5
 adb shell "ls $F $F/share | head -60; ls $F/settings 2>/dev/null; du -sh $F"
 adb shell am force-stop "$PKG"; sleep 2
@@ -74,12 +74,14 @@ while [ $SECONDS -lt $end ]; do
   sleep 3
   # The tests ask for help with what they cannot see or press themselves.
   if [ -z "${went:-}" ] && go="$(sed -n 's/.*SMOKE READY //p' "$OUT/logcat.txt" | tail -1 | tr -d '\r')" && [ -n "$go" ]; then
-    went=1; sleep 5; tap close; tap ok; sleep 2; snap before-tests; adb shell "touch '$go'"
+    went=1; sleep 5; tap close || true; tap ok || true; sleep 2; snap before-tests; adb shell "touch '$go'"
   fi
   b="$(grep -c 'SMOKE NATIVE BOX' "$OUT/logcat.txt" || true)"
   if [ "$b" != "${boxes:-0}" ]; then
     boxes="$b"; snap "message-box-$b"
-    label="$(sed -n 's/.*SMOKE NATIVE BOX //p' "$OUT/logcat.txt" | tail -1 | tr -d '\r')"; echo "message box $b: $label"; tap "$label"
+    label="$(sed -n 's/.*SMOKE NATIVE BOX //p' "$OUT/logcat.txt" | tail -1 | tr -d '\r')"; echo "message box $b: $label"
+    # a long message scrolls, with its buttons at the end
+    tap "$label" || { adb shell input swipe 1480 1500 1480 300 300; sleep 1; snap "message-box-$b-scrolled"; tap "$label"; } || echo "no such button"
   fi
   k="$(grep -c 'SMOKE STUCK' "$OUT/logcat.txt" || true)"; [ "$k" = "${stuck:-0}" ] || { stuck="$k"; snap "stuck-$k"; }
   if grep -q 'SMOKE FINISHED' "$OUT/logcat.txt"; then state=finished; break; fi
