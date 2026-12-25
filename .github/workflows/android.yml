@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish a GitHub Release (Obtainium picks it up)
+        description: Publish a GitHub Release (main only; Obtainium picks it up)
         type: boolean
         default: true
       logcat:
@@ -39,8 +39,11 @@ on:
       - scripts/**
       - .github/workflows/android.yml
 
+# One queue per branch. With one shared queue, GitHub keeps only the newest
+# waiting run and silently cancels the others, so parallel branches would
+# cancel each other's builds.
 concurrency:
-  group: android-build
+  group: android-build-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -55,12 +58,22 @@ jobs:
       KDECI_WORKDIR_PATH: /mnt/wd
       KDECI_CACHE_PATH: /mnt/cache/artifacts/
       KDECI_CC_CACHE: /mnt/cache/ccache/
-      CCACHE_DIR: /mnt/cache/ccache/
-      CCACHE_MAXSIZE: 5G
+      # KDE's run-ci-build.py keeps the compile cache in <KDECI_CC_CACHE>/krita
+      # and overrides CCACHE_DIR itself. Same path here, so `ccache -s` reports
+      # the cache that is really used.
+      CCACHE_DIR: /mnt/cache/ccache/krita
+      CCACHE_MAXSIZE: 3G
+      # By default ccache identifies the compiler by its file date, which
+      # changes with every runner image and would empty the cache. The NDK
+      # version (scripts/lib.sh) identifies it exactly.
+      CCACHE_COMPILERCHECK: string:ndk-27.3.13750724
+      # Reuse objects no matter which directory or branch they came from.
+      CCACHE_NOHASHDIR: "true"
       STUDIO_OUT: /mnt/out
       STUDIO_LOGCAT: ${{ inputs.logcat && '1' || '0' }}
       HAVE_KEY: ${{ secrets.STUDIO_KEYSTORE_B64 != '' }}
-      PUBLISH: ${{ (github.event_name == 'push' || inputs.publish) && !inputs.logcat }}
+      # Only main publishes. Work branches build and upload a run artifact.
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish) && !inputs.logcat }}
 
     steps:
       - name: Free disk space and prepare /mnt
@@ -129,9 +142,11 @@ jobs:
         # finish, but its ccache is saved and the next run resumes from it.
         timeout-minutes: 300
         run: |
-          ccache -z || true
           bash scripts/build-apk.sh ${{ steps.ver.outputs.build }}
-          ccache -s || true
+          # KDE's script zeroes the counters before compiling, so these are
+          # this run's hits and misses.
+          ccache -s | tee "$RUNNER_TEMP/ccache.txt" || true
+          { echo '### Compile cache'; echo '```'; grep -E 'Hits|Misses|size' "$RUNNER_TEMP/ccache.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Save ccache
         if: always() && steps.ver.outcome == 'success'

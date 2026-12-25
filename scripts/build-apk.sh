@@ -41,6 +41,18 @@ export KDECI_EXTRA_CMAKE_ARGS="-DHIDE_SAFE_ASSERTS=ON -DBUILD_TESTING=OFF"
 if [ "${STUDIO_LOGCAT:-0}" = 1 ]; then
   KDECI_EXTRA_CMAKE_ARGS="$KDECI_EXTRA_CMAKE_ARGS -DANDROID_ENABLE_STDIO_FORWARDING=ON"
 fi
+# Extra CMake arguments, one file per theme so parallel branches never edit the
+# same line: every non-comment line of cmake-args.d/*.args is appended.
+# Lines may use $STUDIO_SRC (expanded here).
+shopt -s nullglob
+for f in "$REPO_ROOT"/cmake-args.d/*.args; do
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|\#*) continue ;; esac
+    KDECI_EXTRA_CMAKE_ARGS="$KDECI_EXTRA_CMAKE_ARGS ${line//\$STUDIO_SRC/$STUDIO_SRC}"
+  done < "$f"
+done
+shopt -u nullglob
+echo "== extra CMake args: $KDECI_EXTRA_CMAKE_ARGS"
 export CMAKE_TOOLCHAIN_FILE="$STUDIO_SRC/krita-deps-management/tools/android-toolchain-krita.cmake"
 export KRITACI_ANDROID_PACKAGE_TYPE=release      # assembleRelease, no SHA suffix
 export KRITACI_SKIP_UPLOAD_NIGHTLY_PACKAGE=True
