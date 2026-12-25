@@ -19,3 +19,7 @@ in the same build, and a screen as large as the tablet's:
     STUDIO_TOUCH=1 QT_SCALE_FACTOR=2 KRITA_STUDIO_SELFTEST=/tmp/out \
       KRITA_STUDIO_SELFTEST_ONLY=touch KRITA_STUDIO_SELFTEST_BRUSHES=<folder of make_brushes.py> \
       xvfb-run -s "-screen 0 2960x1848x24" krita --nosplash
+
+The test `editor` (brush panel and its test pad) runs the same way. `exchange`
+runs with the others and makes its own assignments; with `STUDIO_TOUCH=1` it
+also saves a picture of the panel.

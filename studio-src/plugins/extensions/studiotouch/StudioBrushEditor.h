@@ -95,7 +95,7 @@ private:
     };
 
     KisPaintOpPresetSP preset() const;
-    void addProperty(KisUniformPaintOpPropertySP property);
+    void addProperty(KisUniformPaintOpPropertySP property, const QString &section);
     void addPressure(int option, const QString &id, const QString &name);
     void addScatter();
     void addPaperSwitch();

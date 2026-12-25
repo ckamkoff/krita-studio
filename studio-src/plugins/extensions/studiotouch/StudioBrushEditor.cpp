@@ -221,18 +221,18 @@ void StudioBrushEditor::rebuild()
         connect(m_proxy, &KisPaintOpPresetUpdateProxy::sigUniformPropertiesChanged, this, &StudioBrushEditor::rebuild,
                 Qt::QueuedConnection);
 
+        // What is changed most comes first, then the pen, then the rest in Krita's order
         const QList<KisUniformPaintOpPropertySP> properties = current->uniformProperties();
-        for (const KisUniformPaintOpPropertySP &property : properties) {
-            if (property->isVisible()) {
-                addProperty(property);
+        const QStringList first {QStringLiteral("size"), QStringLiteral("opacity"), QStringLiteral("flow")};
+        for (const QString &id : first) {
+            for (const KisUniformPaintOpPropertySP &property : properties) {
+                if (property->isVisible() && property->id() == id) {
+                    addProperty(property, i18n("Brush"));
+                }
             }
         }
         const KisPaintOpSettingsSP settings = current->settings();
         const QString engine = current->paintOp().id();
-        if (engine == QLatin1String("paintbrush") || engine == QLatin1String("colorsmudge")) {
-            addScatter();
-            addPaperSwitch();
-        }
         if (settings->hasProperty("SizeSensor")) {
             addPressure(SizeOption, QStringLiteral("pressure_size"), i18n("Thinner with a light touch"));
         }
@@ -241,6 +241,15 @@ void StudioBrushEditor::rebuild()
         }
         if (settings->hasProperty("FlowSensor") && engine == QLatin1String("paintbrush")) {
             addPressure(FlowOption, QStringLiteral("pressure_flow"), i18n("Less flow with a light touch"));
+        }
+        for (const KisUniformPaintOpPropertySP &property : properties) {
+            if (property->isVisible() && !first.contains(property->id())) {
+                addProperty(property, i18n("Shape"));
+            }
+        }
+        if (engine == QLatin1String("paintbrush") || engine == QLatin1String("colorsmudge")) {
+            addScatter();
+            addPaperSwitch();
         }
     }
     endResetModel();
@@ -260,7 +269,7 @@ void StudioBrushEditor::refresh()
     Q_EMIT stateChanged();
 }
 
-void StudioBrushEditor::addProperty(KisUniformPaintOpPropertySP property)
+void StudioBrushEditor::addProperty(KisUniformPaintOpPropertySP property, const QString &section)
 {
     KisUniformPaintOpProperty *p = property.data();
     m_properties << property;
@@ -268,7 +277,7 @@ void StudioBrushEditor::addProperty(KisUniformPaintOpPropertySP property)
 
     Row row;
     row.id = p->id();
-    row.section = i18n("Brush");
+    row.section = section;
     row.name = p->name();
 
     auto slider = [&row, p](qreal min, qreal max, qreal exponent, int decimals, const QString &suffix, bool whole) {
@@ -283,9 +292,12 @@ void StudioBrushEditor::addProperty(KisUniformPaintOpPropertySP property)
             const qreal value = min + range * std::pow(position, power);
             p->setValue(whole ? QVariant(qRound(value)) : QVariant(value));
         };
-        row.text = [p, decimals, suffix] {
+        row.text = [p, decimals, suffix]() -> QString {
             const qreal value = p->value().toDouble();
-            return QString::number(value, 'f', value >= 100 ? 0 : qMin(decimals, 2)) + suffix;
+            if (p->id() == QLatin1String("opacity") || p->id() == QLatin1String("flow")) {
+                return percent(value);
+            }
+            return QString::number(value, 'f', value >= 100 ? 0 : qMin(decimals, value >= 10 ? 1 : 2)) + suffix;
         };
     };
 
@@ -317,7 +329,7 @@ void StudioBrushEditor::addScatter()
 {
     Row row;
     row.id = QStringLiteral("scatter");
-    row.section = i18n("Brush");
+    row.section = i18n("Shape");
     row.name = i18n("Scatter");
     row.kind = QStringLiteral("slider");
     auto read = [this] {
@@ -359,7 +371,7 @@ void StudioBrushEditor::addPaperSwitch()
 {
     Row row;
     row.id = QStringLiteral("own_texture");
-    row.section = i18n("Brush");
+    row.section = i18n("Shape");
     row.name = i18n("Ignore the paper of the picture");
     row.kind = QStringLiteral("switch");
     row.value = [this] {

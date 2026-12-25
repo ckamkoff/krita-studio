@@ -109,6 +109,16 @@ Item {
         }
     }
 
+    // Shows that there is more below
+    Rectangle {
+        visible: list.contentHeight > list.height
+        anchors { right: parent.right; rightMargin: -8 }
+        width: 4; radius: 2
+        color: Theme.soft; opacity: 0.6
+        height: list.height * list.visibleArea.heightRatio
+        y: list.y + list.height * list.visibleArea.yPosition
+    }
+
     Column {
         id: footer
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }

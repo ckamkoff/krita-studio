@@ -38,6 +38,7 @@
 #include <kis_image.h>
 #include <kis_properties_configuration.h>
 #include <kundo2command.h>
+#include <studio/KisStudioPaper.h>
 
 #ifdef Q_OS_ANDROID
 #include <QAndroidJniObject>
@@ -337,10 +338,16 @@ bool KisStudioAssignments::exportPng(KisDocument *document, const QString &path)
     config->setProperty("forceSRGB", true);
     config->setProperty("saveSRGBProfile", true);
 
-    const bool batch = document->fileBatchMode();
-    document->setFileBatchMode(true);
-    const bool done = document->exportDocumentSync(path, "image/png", config) && QFileInfo(path).size() > 0;
-    document->setFileBatchMode(batch);
+    // Krita refuses to copy the picture while it is still being saved, as it is right after the last stage
+    document->waitForSavingToComplete();
+    // From a copy, like Krita's own exports: with the paper if it is meant to show, and without touching the picture
+    const std::unique_ptr<KisDocument> copy(document->lockAndCloneForSaving());
+    if (!copy) return false;
+    KisStudioPaper::addToImageForExport(copy->image());
+    copy->image()->waitForDone();
+    copy->setInfiniteAutoSaveInterval();
+    copy->setFileBatchMode(true);
+    const bool done = copy->exportDocumentSync(path, "image/png", config) && QFileInfo(path).size() > 0;
     return done;
 }
 
