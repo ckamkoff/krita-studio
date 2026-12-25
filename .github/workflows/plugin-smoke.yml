@@ -35,8 +35,10 @@ jobs:
       - name: Newest APK of this branch
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN_ID: "51835961994"   # test this build; empty means the newest one of the branch
         run: |
-          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/android.yml/runs?branch=$GITHUB_REF_NAME&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')"
+          run="$RUN_ID"
+          [ -n "$run" ] || run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/android.yml/runs?branch=$GITHUB_REF_NAME&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')"
           [ -n "$run" ] || { echo "::notice::no successful APK build on $GITHUB_REF_NAME yet, nothing to test"; exit 0; }
           echo "HAVE_APK=1" >> "$GITHUB_ENV"
           id="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '[.artifacts[]|select(.name|startswith("krita-studio-"))][0].id')"
@@ -58,4 +60,4 @@ jobs:
         with:
           name: plugin-smoke
           path: ${{ runner.temp }}/out
-# Last asked for on integration: build 39
+# Last asked for on integration: build 40

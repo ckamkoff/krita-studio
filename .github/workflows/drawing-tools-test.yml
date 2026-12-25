@@ -1,0 +1,144 @@
+# Install the finished combined APK on Android running in a container, start it,
+# paint with the drawing tools and check that an old bundle is replaced. GitHub's arm64 runners have no tablet
+# hardware: this finds crashes and missing pieces, not speed or pen feel.
+#
+# Runs when this file changes (set RUN_ID to the build to test).
+name: Drawing tools test
+
+on:
+  push:
+    branches: [integration]
+    paths: [.github/workflows/drawing-tools-test.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  RUN_ID: "51835961994"   # the "Android arm64" run whose APK to test
+  ANDROID_SERIAL: localhost:5555
+
+jobs:
+  start:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q adb apksigner zipalign aapt default-jre-headless imagemagick
+          grep -m1 Features /proc/cpuinfo
+          sudo modprobe binder_linux
+          grep binder /proc/filesystems /proc/misc || true
+
+      - name: Get and sign the APK with a throwaway key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -D dl
+          apk="$(find dl -name '*.apk' | head -1)"
+          keytool -genkeypair -keystore t.ks -storepass android -alias t -keyalg RSA -dname CN=test -validity 30
+          zipalign -p 4 "$apk" a.apk
+          apksigner sign --ks t.ks --ks-pass pass:android a.apk
+          aapt dump badging a.apk | grep -E "^package|uses-permission|native-code|launchable"
+          aapt dump badging a.apk | grep -q MANAGE_EXTERNAL_STORAGE
+          unzip -l a.apk | grep -iE "kritastudio|paper|pykrita|libpython" | head -60
+
+      - name: Start Android
+        run: |
+          docker run -d --name android --privileged -p 5555:5555 redroid/redroid:14.0.0_64only-latest \
+            androidboot.redroid_width=1848 androidboot.redroid_height=2960 androidboot.redroid_dpi=320 androidboot.redroid_gpu_mode=guest androidboot.use_memfd=1
+          for i in $(seq 60); do
+            adb connect localhost:5555 >/dev/null || true
+            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            sleep 3
+          done
+          if ! adb shell getprop sys.boot_completed | grep 1; then
+            docker ps -a; docker logs android 2>&1 | tail -20
+            docker exec android logcat -d | grep -E " [EF] " | head -60
+            sudo dmesg | tail -30
+            exit 1
+          fi
+
+      - name: Install, start and paint
+        run: |
+          adb install -g a.apk
+          adb shell appops set krita.studio MANAGE_EXTERNAL_STORAGE allow || true
+          adb logcat -c
+          adb shell settings put secure immersive_mode_confirmations confirmed
+          activity="$(aapt dump badging a.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p")"
+          adb shell am start -W -n "krita.studio/$activity"
+          mkdir -p out
+          shot() { adb exec-out screencap -p > "out/$1.png"; adb shell pidof krita.studio; }
+          sleep 75; shot 01-started
+          adb shell input tap 924 1555      # "OK" in the interface scale dialog
+          sleep 5; shot 02-welcome
+          adb shell input keycombination 113 42   # Ctrl+N
+          sleep 10; shot 03-new-image
+          adb shell input tap 1382 1982     # "Create"
+          sleep 20; shot 04-canvas
+          stroke() { adb shell input stylus swipe 500 "$1" 1200 "$(($1 + 60))" 900; sleep 2; }
+          tap() { adb shell input tap "$1" "$2"; sleep "${3:-3}"; }
+          adb shell input stylus tap 700 700; sleep 1
+          brush() {                         # group row, brush column and row, picture
+            tap 1384 80 5; tap 872 "$1" 4; shot "$4"
+            tap "$2" "$3"; tap 1384 80
+          }
+          brush 1084 1138 400 05-paint-markers; stroke 900     # Broad paint marker
+          brush 1084 1327 641 06-paint-markers; stroke 1050    # Medium paint marker
+          brush 1252 1327 641 07-pencils; stroke 1200          # Shading pencil
+          brush 496 1138 400 08-crayons; stroke 1350
+          brush 1336 1138 400 09-pens; stroke 1500
+          tap 1672 80 6; tap 1339 758; tap 1672 80             # "Cartridge sketch" paper
+          brush 1084 1327 641 10-paint-markers; stroke 1700
+          brush 1252 1327 641 11-pencils; stroke 1850
+          brush 916 1138 400 12-ink-markers; stroke 2000
+          shot 13-strokes
+
+          # The app replaces an older copy of our bundle when it starts
+          adb root; sleep 3; adb connect "$ANDROID_SERIAL"
+          name=Krita_Studio_Drawing_Tools.bundle
+          unzip -p a.apk "*/$name" > shipped.bundle; md5sum shipped.bundle
+          where="$(adb shell "find /data/data/krita.studio /data/media/0/Android/data/krita.studio -name $name" | tr -d '\r')"
+          echo "installed copy: $where"; [ "$(echo "$where" | grep -c .)" = 1 ]
+          adb shell md5sum "$where"
+          adb shell am force-stop krita.studio
+          cp shipped.bundle old.zip; zip -q -d old.zip "paintoppresets/studio_medium*"
+          adb push old.zip /data/local/tmp/old.zip; adb shell "cat /data/local/tmp/old.zip > '$where'"
+          adb shell md5sum "$where"
+          adb shell am start -W -n "krita.studio/$activity"
+          sleep 60; tap 924 1822; tap 924 1590; tap 1435 1842 15   # dialogs, unsaved picture
+          shot 14-second-start
+          adb shell md5sum "$where" | tee now.txt
+          grep -q "$(md5sum < shipped.bundle | cut -c1-32)" now.txt
+          adb shell input keycombination 113 42; sleep 8
+          tap 1382 1982 15
+          brush 1084 1327 641 15-paint-markers-again; stroke 1000
+          shot 16-stroke-again
+
+      - name: Result
+        if: always()
+        run: |
+          mkdir -p out
+          adb logcat -d > out/logcat.txt || true
+          adb logcat -b crash -d | tail -80 || true
+          echo "== Krita Studio"
+          grep -iE "krita\.studio|StudioBridge|StudioTuning|performance hints" out/logcat.txt | grep -v "ActivityTaskManager\|ClipboardService" | tail -60 || true
+          echo "== folder and settings"
+          adb shell 'ls -R "/sdcard/Krita Studio"' || true
+          # small copies of the pictures, readable from the log
+          for f in out/*.png; do
+            case "$f" in
+              *-strokes*|*stroke-again*) size=(-crop 900x1500+400+800 +repage) ;;
+              *) size=(-resize 1100x1100) ;;
+            esac
+            echo "PICTURE $f"; convert "$f" "${size[@]}" -quality 60 jpg:- | base64 -w 0; echo
+          done
+          adb shell pidof krita.studio
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: drawing-tools-test
+          path: out
+          retention-days: 7
