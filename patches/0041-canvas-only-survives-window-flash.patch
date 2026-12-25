@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Krita Studio <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 11:36:46 +0000
+Subject: [PATCH] Canvas-only mode: stay in it when the window is hidden and
+ shown
+
+On Android, Krita hides and shows its window after opening a document. That
+loaded the saved desktop layout again while canvas-only mode stayed on.
+---
+ libs/ui/KisMainWindow.cpp | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/libs/ui/KisMainWindow.cpp b/libs/ui/KisMainWindow.cpp
+index 60ad820..1ac38fd 100644
+--- a/libs/ui/KisMainWindow.cpp
++++ b/libs/ui/KisMainWindow.cpp
+@@ -1737,8 +1737,9 @@ bool KisMainWindow::windowsLayoutSavingAllowed() const
+ void KisMainWindow::showEvent(QShowEvent *event)
+ {
+     // we're here because, we need to make sure everything (dockers, toolbars etc) is loaded and ready before
+-    // we can hide it.
+-    if (!event->spontaneous()) {
++    // we can hide it. Not in canvas-only mode: that has hidden it already, and loading the saved
++    // layout would bring back everything while the mode stays on (slotFlashWindowHack() gets here).
++    if (!event->spontaneous() && windowsLayoutSavingAllowed()) {
+         setMainWindowLayoutForCurrentMainWidget(d->widgetStack->currentIndex(), false);
+     }
+ #ifdef Q_OS_ANDROID
+-- 
+2.43.0
+

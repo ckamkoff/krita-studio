@@ -11,6 +11,7 @@
 #include <QCoreApplication>
 #include <QMenu>
 #include <QMdiArea>
+#include <QMdiSubWindow>
 #include <QMenuBar>
 #include <QResizeEvent>
 #include <QStackedWidget>
@@ -78,6 +79,9 @@ void StudioTouchPlugin::init()
     if (QStackedWidget *pages = qobject_cast<QStackedWidget *>(w->centralWidget())) {
         connect(pages, &QStackedWidget::currentChanged, this, &StudioTouchPlugin::slotViewChanged);
     }
+    if (QMdiArea *area = w->findChild<QMdiArea *>()) {
+        area->viewport()->installEventFilter(this);
+    }
 
     // Added here and not through krita5.xmlgui, because a user who has ever
     // customised a toolbar gets a private copy of that file that would not
@@ -104,6 +108,9 @@ bool StudioTouchPlugin::eventFilter(QObject *watched, QEvent *event)
 {
     if (event->type() == QEvent::Show && watched == window()) {
         slotViewChanged();
+    }
+    if (event->type() == QEvent::Resize && watched != window()) {
+        QTimer::singleShot(0, this, [this] { fitPages(); });
     }
     return KisActionPlugin::eventFilter(watched, event);
 }
@@ -172,6 +179,24 @@ void StudioTouchPlugin::setTabsHidden(bool hidden)
     // Makes QMdiArea measure its tab bar again.
     QResizeEvent resize(area->size(), area->size());
     QCoreApplication::sendEvent(area, &resize);
+    QTimer::singleShot(0, this, [this] { fitPages(); });
+}
+
+void StudioTouchPlugin::fitPages()
+{
+    // With the bars going away while the window is still being set up, a
+    // maximized page can miss the last change of size and leave an empty strip
+    // where the status bar was.
+    QMdiArea *area = window() ? window()->findChild<QMdiArea *>() : nullptr;
+    if (!area || !m_tabStyle.isValid()) {
+        return;
+    }
+    const QList<QMdiSubWindow *> pages = area->subWindowList();
+    for (QMdiSubWindow *page : pages) {
+        if (page->isMaximized() && page->geometry() != area->viewport()->rect()) {
+            page->setGeometry(area->viewport()->rect());
+        }
+    }
 }
 
 void StudioTouchPlugin::apply()
@@ -189,6 +214,15 @@ void StudioTouchPlugin::apply()
 
     if (touch && haveView) {
         setCanvasOnly(true);
+        if (m_canvasOnly && !m_canvasOnly->isChecked() && m_retries < 3) {
+            // On Android, Krita only closes an open toolbar extension the
+            // first time and does not switch.
+            ++m_retries;
+            m_applying = false;
+            slotViewChanged();
+            return;
+        }
+        m_retries = 0;
         setTabsHidden(true);
         if (!m_overlay) {
             m_overlay = new StudioOverlay(w, m_bridge);
