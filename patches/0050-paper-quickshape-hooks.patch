@@ -1,0 +1,250 @@
+From c2370d8e0aa0a0a13daf99072535d823d4a25c39 Mon Sep 17 00:00:00 2001
+From: Krita Studio build <build@localhost>
+Date: Fri, 25 Dec 2026 06:09:34 +0000
+Subject: [PATCH] Krita Studio: hooks for document paper and QuickShape
+
+Calls into libs/ui/studio (overlay):
+- KisResourcesSnapshot: textured brushes draw on the paper of the document
+- KisDocument: exported pictures may include the visible paper
+- KisToolFreehand(Helper): held strokes snap to clean shapes
+---
+ libs/ui/KisDocument.cpp                   |  8 +++
+ libs/ui/tool/kis_resources_snapshot.cpp   |  5 ++
+ libs/ui/tool/kis_tool_freehand.cc         |  1 +
+ libs/ui/tool/kis_tool_freehand_helper.cpp | 72 ++++++++++++++++++++++-
+ libs/ui/tool/kis_tool_freehand_helper.h   |  4 ++
+ 5 files changed, 87 insertions(+), 3 deletions(-)
+
+diff --git a/libs/ui/KisDocument.cpp b/libs/ui/KisDocument.cpp
+index 4569317..576347c 100644
+--- a/libs/ui/KisDocument.cpp
++++ b/libs/ui/KisDocument.cpp
+@@ -107,6 +107,8 @@
+ #include "KisPart.h"
+ #include "KisApplication.h"
+ #include "KisDocument.h"
++
++#include "studio/KisStudioPaper.h"
+ #include "KisImportExportManager.h"
+ #include "KisView.h"
+ #include "kis_grid_config.h"
+@@ -1419,6 +1421,12 @@ KritaUtils::BackgroudSavingStartResult KisDocument::initiateSavingInBackground(c
+         waitForImage(clonedDocument->image());
+     }
+ 
++    // Krita Studio: exported pictures may show the paper, .kra files keep it separate
++    if (job.mimeType != nativeFormatMimeType() && job.mimeType != "application/x-krita-archive"
++        && KisStudioPaper::addToImageForExport(clonedDocument->image())) {
++        waitForImage(clonedDocument->image());
++    }
++
+     KisConfig cfg(true);
+     if (cfg.trimKra()) {
+         clonedDocument->image()->cropImage(clonedDocument->image()->bounds());
+diff --git a/libs/ui/tool/kis_resources_snapshot.cpp b/libs/ui/tool/kis_resources_snapshot.cpp
+index 0eb33cb..0e1fc7a 100644
+--- a/libs/ui/tool/kis_resources_snapshot.cpp
++++ b/libs/ui/tool/kis_resources_snapshot.cpp
+@@ -6,6 +6,8 @@
+ 
+ #include "kis_resources_snapshot.h"
+ 
++#include "studio/KisStudioPaper.h"
++
+ #include <KoColor.h>
+ #include <resources/KoAbstractGradient.h>
+ #include <KoCompositeOpRegistry.h>
+@@ -114,6 +116,9 @@ KisResourcesSnapshot::KisResourcesSnapshot(KisImageSP image, KisNodeSP currentNo
+         }
+     }
+ 
++    // Krita Studio: textured brushes draw on the paper of the document
++    KisStudioPaper::applyToPreset(m_d->image, m_d->currentPaintOpPreset);
++
+ #ifdef HAVE_THREADED_TEXT_RENDERING_WORKAROUND
+     KisPaintOpRegistry::instance()->preinitializePaintOpIfNeeded(m_d->currentPaintOpPreset);
+ #endif /* HAVE_THREADED_TEXT_RENDERING_WORKAROUND */
+diff --git a/libs/ui/tool/kis_tool_freehand.cc b/libs/ui/tool/kis_tool_freehand.cc
+index 9a3fe9a..c600225 100644
+--- a/libs/ui/tool/kis_tool_freehand.cc
++++ b/libs/ui/tool/kis_tool_freehand.cc
+@@ -176,6 +176,7 @@ void KisToolFreehand::deactivate()
+ 
+ void KisToolFreehand::initStroke(KoPointerEvent *event)
+ {
++    m_helper->setQuickShapeAllowed(toolId() == "KritaShape/KisToolBrush" || toolId() == "KritaShape/KisToolMultiBrush");
+     m_helper->initPaint(event,
+                         convertToPixelCoord(event),
+                         image(),
+diff --git a/libs/ui/tool/kis_tool_freehand_helper.cpp b/libs/ui/tool/kis_tool_freehand_helper.cpp
+index 6ae86d7..13f6869 100644
+--- a/libs/ui/tool/kis_tool_freehand_helper.cpp
++++ b/libs/ui/tool/kis_tool_freehand_helper.cpp
+@@ -37,6 +37,8 @@
+ #include "kis_canvas_resource_provider.h"
+ #include <KisOptimizedBrushOutline.h>
+ 
++#include "studio/KisStudioQuickShape.h"
++
+ #include <math.h>
+ 
+ //#define DEBUG_BEZIER_CURVES
+@@ -111,6 +113,16 @@ struct KisToolFreehandHelper::Private
+     KisStabilizedEventsSampler stabilizedSampler;
+     KisStabilizerDelayedPaintHelper stabilizerDelayedPaintHelper;
+ 
++    // Krita Studio: snapping of held strokes to clean shapes
++    KisStudioQuickShape quickShape;
++    bool quickShapeAllowed = false;
++    // The current stroke is painted by slotRepaintQuickShape(), not by the pen
++    bool paintingQuickShape = false;
++    KisImageWSP image;
++    KisNodeSP currentNode;
++    KisNodeSP overrideNode;
++    KisDefaultBoundsBaseSP bounds;
++
+     qreal effectiveSmoothnessDistance(qreal speed) const;
+ 
+     bool isTentativePixel(const QPoint &currentPixelPos) const
+@@ -153,6 +165,7 @@ KisToolFreehandHelper::KisToolFreehandHelper(KisPaintingInformationBuilder *info
+     connect(&m_d->airbrushingTimer, SIGNAL(timeout()), SLOT(doAirbrushing()));
+     connect(&m_d->stabilizerPollTimer, SIGNAL(timeout()), SLOT(stabilizerPollAndPaint()));
+     connect(m_d->smoothingOptions.data(), SIGNAL(sigSmoothingTypeChanged()), SLOT(slotSmoothingTypeChanged()));
++    connect(&m_d->quickShape, SIGNAL(sigShapeChanged()), SLOT(slotRepaintQuickShape()));
+ 
+     m_d->stabilizerDelayedPaintHelper.setPaintLineCallback(
+                 [this](const KisPaintInformation &pi1, const KisPaintInformation &pi2) {
+@@ -274,6 +287,8 @@ void KisToolFreehandHelper::initPaint(KoPointerEvent *event,
+         m_d->infoBuilder->reset();
+     }
+ 
++    m_d->paintingQuickShape = false;
++
+     QPointF prevPoint = m_d->lastCursorPos.pushThroughHistory(pixelCoords, currentZoom());
+     m_d->strokeTime.start();
+     KisPaintInformation pi =
+@@ -288,6 +303,47 @@ void KisToolFreehandHelper::initPaint(KoPointerEvent *event,
+                   strokesFacade,
+                   overrideNode,
+                   bounds);
++
++    if (m_d->quickShapeAllowed) {
++        m_d->image = image;
++        m_d->currentNode = currentNode;
++        m_d->overrideNode = overrideNode;
++        m_d->bounds = bounds;
++        // Holding an airbrush still already means something else
++        m_d->quickShape.strokeStarted(pi, currentPhysicalZoom(), !m_d->resources->needsAirbrushing());
++    }
++}
++
++void KisToolFreehandHelper::setQuickShapeAllowed(bool value)
++{
++    m_d->quickShapeAllowed = value;
++}
++
++void KisToolFreehandHelper::slotRepaintQuickShape()
++{
++    const QVector<KisPaintInformation> points = m_d->quickShape.shapeStroke();
++    if (!isRunning() || points.size() < 2) return;
++
++    const KisPaintInformation penInfo = m_d->previousPaintInformation;
++
++    cancelPaint();
++
++    m_d->paintingQuickShape = true;
++    initPaintImpl(KisAlgebra2D::directionBetweenPoints(points[0].pos(), points[1].pos(), 0.0),
++                  points[0],
++                  m_d->resourceManager,
++                  m_d->image,
++                  m_d->currentNode,
++                  m_d->strokesFacade,
++                  m_d->overrideNode,
++                  m_d->bounds);
++
++    for (int i = 1; i < points.size(); i++) {
++        paintLine(points[i - 1], points[i]);
++    }
++
++    // the brush outline stays with the pen
++    m_d->previousPaintInformation = penInfo;
+ }
+ 
+ bool KisToolFreehandHelper::isRunning() const
+@@ -348,14 +404,14 @@ void KisToolFreehandHelper::initPaintImpl(qreal startAngle,
+     m_d->hasLastDrawnPixel = false;
+     m_d->hasTentativePixel = false;
+ 
+-    if (airbrushing) {
++    if (airbrushing && !m_d->paintingQuickShape) {
+         m_d->airbrushingTimer.setInterval(computeAirbrushTimerInterval());
+         m_d->airbrushingTimer.start();
+     } else if (m_d->resources->presetNeedsAsynchronousUpdates()) {
+         m_d->asyncUpdateHelper.startUpdateStream(m_d->strokesFacade, m_d->strokeId);
+     }
+ 
+-    if (m_d->smoothingOptions->smoothingType() == KisSmoothingOptions::STABILIZER) {
++    if (m_d->smoothingOptions->smoothingType() == KisSmoothingOptions::STABILIZER && !m_d->paintingQuickShape) {
+         stabilizerStart(m_d->previousPaintInformation);
+     }
+ 
+@@ -485,6 +541,11 @@ void KisToolFreehandHelper::paintEvent(KoPointerEvent *event)
+                                              elapsedStrokeTime());
+     KisUpdateTimeMonitor::instance()->reportMouseMove(info.pos());
+ 
++    if (m_d->quickShapeAllowed && m_d->quickShape.strokeMoved(info)) {
++        m_d->previousPaintInformation = info;
++        return;
++    }
++
+     paint(info);
+ }
+ 
+@@ -702,6 +763,10 @@ void KisToolFreehandHelper::paint(KisPaintInformation &info)
+ 
+ void KisToolFreehandHelper::endPaint()
+ {
++    if (m_d->quickShapeAllowed) {
++        m_d->quickShape.strokeFinished();
++    }
++
+     if (!m_d->hasPaintAtLeastOnce) {
+         paintAt(m_d->previousPaintInformation);
+     } else if (m_d->smoothingOptions->smoothingType() != KisSmoothingOptions::NO_SMOOTHING) {
+@@ -713,9 +778,10 @@ void KisToolFreehandHelper::endPaint()
+         m_d->airbrushingTimer.stop();
+     }
+ 
+-    if (m_d->smoothingOptions->smoothingType() == KisSmoothingOptions::STABILIZER) {
++    if (m_d->smoothingOptions->smoothingType() == KisSmoothingOptions::STABILIZER && !m_d->paintingQuickShape) {
+         stabilizerEnd();
+     }
++    m_d->paintingQuickShape = false;
+ 
+     if (m_d->asyncUpdateHelper.isActive()) {
+         m_d->asyncUpdateHelper.endUpdateStream();
+diff --git a/libs/ui/tool/kis_tool_freehand_helper.h b/libs/ui/tool/kis_tool_freehand_helper.h
+index c1d78e9..c476b6c 100644
+--- a/libs/ui/tool/kis_tool_freehand_helper.h
++++ b/libs/ui/tool/kis_tool_freehand_helper.h
+@@ -67,6 +67,9 @@ public:
+     void paintEvent(KoPointerEvent *event );
+     void endPaint();
+ 
++    /// Krita Studio: hold the pen at the end of a stroke to snap it to a clean shape
++    void setQuickShapeAllowed(bool value);
++
+     KisOptimizedBrushOutline paintOpOutline(const QPointF &savedCursorPos,
+                                             const KoPointerEvent *event,
+                                             const KisPaintOpSettingsSP globalSettings,
+@@ -147,6 +150,7 @@ private Q_SLOTS:
+     void doAirbrushing();
+     void stabilizerPollAndPaint();
+     void slotSmoothingTypeChanged();
++    void slotRepaintQuickShape();
+ 
+ private:
+     struct Private;
+-- 
+2.43.0
+
