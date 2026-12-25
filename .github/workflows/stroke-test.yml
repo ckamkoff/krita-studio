@@ -21,11 +21,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: combined, run_id: "51779829814", create: "1382 1982"}
-          - {name: combined-desktop, run_id: "51779829814", create: "1382 1982"}
-          - {name: touch, run_id: "51779294919", create: "1382 1982"}
-          - {name: paper, run_id: "51743947478", create: "1404 1859"}
-          - {name: tuned, run_id: "51778664803", create: "1404 1859"}
+          - {name: combined, run_id: "51779829814", create: "1382 1982", "off": none}
+          - {name: no-switches, run_id: "51779829814", create: "1382 1982", "off": frameRate120 undoMemory largeTextures instantPreview highRefreshDisplay performanceHints}
+          - {name: no-large-textures, run_id: "51779829814", create: "1382 1982", "off": largeTextures}
+          - {name: no-instant-preview, run_id: "51779829814", create: "1382 1982", "off": instantPreview}
+          - {name: no-frame-rate, run_id: "51779829814", create: "1382 1982", "off": frameRate120 highRefreshDisplay performanceHints}
+          - {name: paper-canvas-only, run_id: "51743947478", create: "1404 1859"}
+          - {name: tuned-canvas-only, run_id: "51778664803", create: "1404 1859"}
+          - {name: stock-canvas-only, run_id: "48457902100", create: "1404 1859"}
     env:
       RUN_ID: ${{ matrix.run_id }}
       ANDROID_SERIAL: localhost:5555
@@ -80,11 +83,24 @@ jobs:
           sleep 75
           adb shell input tap 924 1555
           sleep 5
+          if [ -n "${{ matrix.off }}" ]; then
+            adb root; sleep 3; adb connect "$ANDROID_SERIAL"
+            adb shell am force-stop krita.studio
+            rc=/data/media/0/Android/data/krita.studio/files/settings/kritarc
+            for t in ${{ matrix.off }}; do
+              adb shell "sed -i 's/^switch_$t=.*//; s/^\[KritaStudioTuning\]/&\nswitch_$t=false/' $rc"
+            done
+            adb shell am start -W -n "krita.studio/$activity"
+            sleep 60; adb shell input tap 924 1822   # "Close" in the donation dialog
+            sleep 4; adb shell input tap 924 1590    # "OK", lower now
+            sleep 4
+            adb shell "grep -E 'switch_|applied_|fpsLimit|textureSize|levelOfDetail' $rc"
+          fi
           adb shell input keycombination 113 42
           sleep 10; shot 0-new-image
           adb shell input tap ${{ matrix.create }}
           sleep 20
-          if [ "${{ matrix.name }}" = combined-desktop ]; then adb shell input keycombination 113 59 39; sleep 6; fi
+          case "${{ matrix.name }}" in *canvas-only) adb shell input keyevent 61; sleep 5;; esac   # Tab
           adb shell input stylus tap 700 800; sleep 1
           for round in 1 2 3 4; do
             # one shell for a whole round: strokes follow each other quickly
