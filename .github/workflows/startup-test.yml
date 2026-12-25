@@ -93,12 +93,10 @@ jobs:
           fi
           adb shell am start -W -n "krita.studio/$activity"
           sleep 75; shot 2a-second-start
+          adb shell input tap 924 1822      # "Close" in Krita's donation dialog
+          sleep 4
           adb shell input tap 924 1590      # "OK", lower now, below a checkbox
           sleep 5; shot 2b-second-welcome
-          adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
-          adb shell dumpsys activity processes | grep -iE "anr|notResponding" | head -5 || true
-          adb shell debuggerd -b "$(adb shell pidof krita.studio | tr -d '\r')" > out/stacks.txt || true
-          echo "== stacks"; grep -A22 -E '^"(krita.studio|qtMainLoopThrea|QtThread)' out/stacks.txt | head -90 || true
           adb shell input keycombination 113 42   # Ctrl+N
           sleep 10; shot 3-new-image
           adb shell input tap 1404 1859     # "Create"
