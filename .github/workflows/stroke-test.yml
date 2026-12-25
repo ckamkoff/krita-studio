@@ -21,14 +21,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: combined, run_id: "51779829814", create: "1382 1982", "off": none}
-          - {name: no-switches, run_id: "51779829814", create: "1382 1982", "off": frameRate120 undoMemory largeTextures instantPreview highRefreshDisplay performanceHints}
-          - {name: no-large-textures, run_id: "51779829814", create: "1382 1982", "off": largeTextures}
-          - {name: no-instant-preview, run_id: "51779829814", create: "1382 1982", "off": instantPreview}
-          - {name: no-frame-rate, run_id: "51779829814", create: "1382 1982", "off": frameRate120 highRefreshDisplay performanceHints}
-          - {name: paper-canvas-only, run_id: "51743947478", create: "1404 1859"}
-          - {name: tuned-canvas-only, run_id: "51778664803", create: "1404 1859"}
-          - {name: stock-canvas-only, run_id: "48457902100", create: "1404 1859"}
+          - {name: combined, run_id: "51779829814", create: "1382 1982", python: all}
+          - {name: no-python, run_id: "51779829814", create: "1382 1982", python: none}
+          - {name: no-pigmento, run_id: "51779829814", create: "1382 1982", python: "pigment_o"}
+          - {name: no-composer, run_id: "51779829814", create: "1382 1982", python: "shortcut_composer"}
+          - {name: no-imagine, run_id: "51779829814", create: "1382 1982", python: "imagine_board"}
+          - {name: no-krita-python, run_id: "51779829814", create: "1382 1982", python: "krita_own"}
     env:
       RUN_ID: ${{ matrix.run_id }}
       ANDROID_SERIAL: localhost:5555
@@ -83,19 +81,32 @@ jobs:
           sleep 75
           adb shell input tap 924 1555
           sleep 5
-          if [ -n "${{ matrix.off }}" ]; then
-            adb root; sleep 3; adb connect "$ANDROID_SERIAL"
-            adb shell am force-stop krita.studio
-            rc=/data/media/0/Android/data/krita.studio/files/settings/kritarc
-            for t in ${{ matrix.off }}; do
-              adb shell "sed -i 's/^switch_$t=.*//; s/^\[KritaStudioTuning\]/&\nswitch_$t=false/' $rc"
-            done
-            adb shell am start -W -n "krita.studio/$activity"
-            sleep 60; adb shell input tap 924 1822   # "Close" in the donation dialog
-            sleep 4; adb shell input tap 924 1590    # "OK", lower now
-            sleep 4
-            adb shell "grep -E 'switch_|applied_|fpsLimit|textureSize|levelOfDetail' $rc"
-          fi
+          adb root; sleep 3; adb connect "$ANDROID_SERIAL"
+          adb shell am force-stop krita.studio
+          rc=/data/media/0/Android/data/krita.studio/files/settings/kritarc
+          adb shell "cat $rc" | tr -d '\r' > kritarc
+          unzip -l a.apk | sed -nE 's#.*assets/krita/pykrita/([^/]+)/__init__.py$#\1#p' | sort -u > modules.txt
+          case "${{ matrix.python }}" in
+            all) : > off.txt;;
+            none) cp modules.txt off.txt;;
+            krita_own) grep -vE "pigment_o|shortcut_composer|imagine_board" modules.txt > off.txt;;
+            *) echo "${{ matrix.python }}" > off.txt;;
+          esac
+          python3 - <<'PY'
+          import re
+          s = open('kritarc').read()
+          off = open('off.txt').read().split()
+          if '[python]' not in s: s += '\n[python]\n'
+          for m in off: s = re.sub(rf'(?m)^enable_{m}=.*\n', '', s)
+          s = s.replace('[python]\n', '[python]\n' + ''.join(f'enable_{m}=false\n' for m in off))
+          open('kritarc', 'w').write(s)
+          print(s[s.index('[python]'):][:1500])
+          PY
+          adb push kritarc /data/local/tmp/rc >/dev/null; adb shell "cat /data/local/tmp/rc > $rc"
+          adb shell am start -W -n "krita.studio/$activity"
+          sleep 60; adb shell input tap 924 1822   # "Close" in the donation dialog
+          sleep 4; adb shell input tap 924 1590    # "OK", lower now
+          sleep 4
           adb shell input keycombination 113 42
           sleep 10; shot 0-new-image
           adb shell input tap ${{ matrix.create }}
