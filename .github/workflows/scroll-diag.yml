@@ -15,7 +15,7 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "51869843983"   # the "Android arm64" run whose APK to test
+  RUN_ID: "51880401197"   # the "Android arm64" run whose APK to test
   ANDROID_SERIAL: localhost:5555
 
 jobs:
@@ -94,7 +94,7 @@ jobs:
           }
           sudo apt-get install -y -q python3-numpy >/dev/null
           tap 1672 80 5
-          for t in "288 1500" "208 1500" "208 3000" "208 400" "208 200" "400 1500" "100 400" "60 200"; do
+          for t in "230 1500" "220 1500" "288 1500" "208 1500" "208 3000" "208 400" "208 200" "400 1500" "100 400" "60 200"; do
             set -- $t; fresh; adb shell input swipe 1150 1500 1150 $((1500 - $1)) $2; sleep 2; far "swipe-$1px-$2ms"
           done
           fresh; adb shell input motionevent DOWN 1150 1500
@@ -105,6 +105,9 @@ jobs:
           fresh; adb shell input motionevent DOWN 1150 1500
           for d in 10 20 30 40 50 60 70 80 90 100; do adb shell input motionevent MOVE 1150 $((1500 - d)); done
           sleep 1; far quick-steps-100; adb shell input motionevent UP 1150 1400; sleep 2; far quick-up
+
+          tap 1672 80 2; tap 1587 80 4; shot layers-studio-panel
+          adb shell input swipe 1400 330 1400 330 1200; sleep 2; shot layers-hold-studio-panel
 
       - name: Result
         if: always()
