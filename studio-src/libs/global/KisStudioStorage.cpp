@@ -82,6 +82,10 @@ void requestAllFilesAccess()
 
 QString rootFolder()
 {
+#ifndef Q_OS_ANDROID
+    // For the tests on a desktop computer
+    return qEnvironmentVariable("KRITA_STUDIO_FOLDER");
+#endif
     if (!hasAllFilesAccess() || primaryStorage().isEmpty()) return QString();
     return primaryStorage() + QStringLiteral("/Krita Studio");
 }
@@ -94,12 +98,39 @@ QString folder(const QString &name)
     return QDir().mkpath(path) ? path : QString();
 }
 
+QString newExport(const QString &name, const QString &extension)
+{
+    const QString exports = folder(QStringLiteral("exports"));
+    if (exports.isEmpty() || !QFileInfo(exports).isWritable()) return QString();
+
+    // What Android's shared storage refuses in a file name
+    QString base = name.trimmed();
+    base.replace(QRegularExpression(QStringLiteral("[\\\\/:*?\"<>|\\x00-\\x1f]")), QStringLiteral("_"));
+    if (base.isEmpty()) base = QStringLiteral("Untitled");
+    const QString suffix = extension.isEmpty() ? QString() : QString(QLatin1Char('.') + extension);
+    QString path = exports + QLatin1Char('/') + base + suffix;
+    for (int i = 2; QFile::exists(path); ++i) {
+        path = exports + QLatin1Char('/') + base + QLatin1Char(' ') + QString::number(i) + suffix;
+    }
+    return path;
+}
+
+QString recordingsFolder()
+{
+    const QString path = folder(QStringLiteral("recordings"));
+    // Thousands of pictures of the same painting are not for the gallery
+    QFile hide(path + QStringLiteral("/.nomedia"));
+    if (!path.isEmpty() && !hide.exists() && hide.open(QIODevice::WriteOnly)) hide.close();
+    return path;
+}
+
 bool createFolders()
 {
-    for (const char *name : {"resources", "plugins", "autosave", "references", "exports",
+    for (const char *name : {"resources", "plugins", "autosave", "references", "exports", "recordings",
                              "learning-exchange/in", "learning-exchange/out"}) {
         if (folder(QLatin1String(name)).isEmpty()) return false;
     }
+    recordingsFolder();
     return true;
 }
 

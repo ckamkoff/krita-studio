@@ -4,6 +4,7 @@
  *  SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "KisStudioAssignments.h"
+#include "KisStudioFolders.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -16,6 +17,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QTimer>
 
 #include <algorithm>
 #include <memory>
@@ -33,6 +35,8 @@
 #include <KisViewManager.h>
 #include <KoColorSpaceRegistry.h>
 #include <kis_annotation.h>
+#include <kis_canvas2.h>
+#include <kis_canvas_controller.h>
 #include <kis_config.h>
 #include <kis_coordinates_converter.h>
 #include <kis_image.h>
@@ -263,8 +267,23 @@ void KisStudioAssignments::open(int row)
         return;
     }
     KisPart::instance()->addDocument(document);
-    window->addViewAndNotifyLoadingCompleted(document);
+    KisView *view = window->addViewAndNotifyLoadingCompleted(document);
+    // Krita fits the page itself to the screen once the view has its size
+    QTimer::singleShot(600, view, [view] { showWithReferences(view); });
     refresh();
+}
+
+/// The page and the pictures beside it, with a margin for the toolbars
+void KisStudioAssignments::showWithReferences(KisView *view)
+{
+    const KisReferenceImagesLayerSP layer = view->document() ? view->document()->referenceImagesLayer() : nullptr;
+    if (!layer || !view->canvasBase() || !view->canvasController()) return;
+    const KisCoordinatesConverter *converter = view->canvasBase()->coordinatesConverter();
+    QRectF all = converter->imageToDocument(QRectF(view->image()->bounds()));
+    for (const KisReferenceImage *reference : layer->referenceImages()) all |= reference->boundingRect();
+    const qreal margin = 0.09 * qMax(all.width(), all.height());
+    all.adjust(-margin, -margin, margin, margin);
+    view->canvasController()->zoomTo(converter->documentToWidget(all).toAlignedRect());
 }
 
 KisDocument *KisStudioAssignments::create(const Item &item, QString *error) const
@@ -330,27 +349,6 @@ void KisStudioAssignments::addReferences(KisDocument *document, const QStringLis
     add->redo();
 }
 
-bool KisStudioAssignments::exportPng(KisDocument *document, const QString &path)
-{
-    KisPropertiesConfigurationSP config = new KisPropertiesConfiguration();
-    config->setProperty("alpha", true);
-    config->setProperty("compression", 3);
-    config->setProperty("forceSRGB", true);
-    config->setProperty("saveSRGBProfile", true);
-
-    // Krita refuses to copy the picture while it is still being saved, as it is right after the last stage
-    document->waitForSavingToComplete();
-    // From a copy, like Krita's own exports: with the paper if it is meant to show, and without touching the picture
-    const std::unique_ptr<KisDocument> copy(document->lockAndCloneForSaving());
-    if (!copy) return false;
-    KisStudioPaper::addToImageForExport(copy->image());
-    copy->image()->waitForDone();
-    copy->setInfiniteAutoSaveInterval();
-    copy->setFileBatchMode(true);
-    const bool done = copy->exportDocumentSync(path, "image/png", config) && QFileInfo(path).size() > 0;
-    return done;
-}
-
 void KisStudioAssignments::store(const QString &kind)
 {
     KisDocument *document = m_view ? m_view->document() : nullptr;
@@ -377,7 +375,7 @@ void KisStudioAssignments::store(const QString &kind)
         name = QString("%1-%2.png").arg(kind).arg(number++, 2, 10, QChar('0'));
     } while (directory.exists(name));
 
-    if (!exportPng(document, directory.filePath(name))) {
+    if (!KisStudioFolders::exportCopy(document, directory.filePath(name))) {
         say(i18n("The picture can't be saved in the exchange folder."));
         return;
     }
@@ -419,7 +417,7 @@ void KisStudioAssignments::share()
     name.replace(QRegularExpression("[\\\\/:*?\"<>|\\x00-\\x1f]"), "_");
     if (name.isEmpty() || name.startsWith("content")) name = i18n("Picture");
     const QString path = directory.filePath(name.left(80) + ".png");
-    if (!exportPng(document, path)) {
+    if (!KisStudioFolders::exportCopy(document, path)) {
         say(i18n("The picture couldn't be prepared for sharing."));
         return;
     }

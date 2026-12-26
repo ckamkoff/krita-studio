@@ -24,6 +24,12 @@ The test `editor` (brush panel and its test pad) runs the same way. `exchange`
 runs with the others and makes its own assignments; with `STUDIO_TOUCH=1` it
 also saves a picture of the panel.
 
+With `STUDIO_TOUCH=1` too: `panels` (symmetry, guides, references, filters,
+palettes, several layers at once, the animation strip) and `folders` (export
+into `Krita Studio/exports`, adding what lies in `resources`). Both use the
+folder named in `KRITA_STUDIO_FOLDER` in place of the visible `Krita Studio`
+folder; always set it, they leave files behind.
+
 The test `tools` checks the drawing tools made by `drawing-tools/make_tools.py`:
 every group is there, every tool paints, paint markers cover, alcohol markers
 build up only where strokes cross, and pencils follow the paper and the tilt.

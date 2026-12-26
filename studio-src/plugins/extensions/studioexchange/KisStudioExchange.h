@@ -11,6 +11,7 @@
 #include <KisActionPlugin.h>
 
 class KisStudioAssignments;
+class KisStudioFolders;
 
 /// Assignments from the learning app, and sharing pictures with other apps
 class KisStudioExchange : public KisActionPlugin
@@ -21,12 +22,15 @@ public:
 
 private Q_SLOTS:
     void slotUpdateActions();
+    void slotQuickExport();
 
 private:
     KisAction *m_share;
     KisAction *m_stage;
     KisAction *m_handIn;
+    KisAction *m_export;
     KisStudioAssignments *m_assignments;
+    KisStudioFolders *m_folders;
 };
 
 #endif // KISSTUDIOEXCHANGE_H

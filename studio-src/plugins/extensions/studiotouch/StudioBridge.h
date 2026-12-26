@@ -17,8 +17,10 @@ class StudioAnimation;
 class StudioBrushEditor;
 class StudioCommandModel;
 class StudioFeatureModel;
+class StudioHelpers;
 class StudioInputMode;
 class StudioLayerModel;
+class StudioPalettes;
 class StudioPresetModel;
 class StudioTagModel;
 class StudioToolModel;
@@ -58,6 +60,8 @@ class StudioBridge : public QObject
     Q_PROPERTY(qreal maxBrushSize READ maxBrushSize CONSTANT)
     // Models
     Q_PROPERTY(QObject *layers READ layers CONSTANT)
+    Q_PROPERTY(QObject *helpers READ helpers CONSTANT)
+    Q_PROPERTY(QObject *palettes READ palettes CONSTANT)
     Q_PROPERTY(QObject *presets READ presets CONSTANT)
     Q_PROPERTY(QObject *tags READ tags CONSTANT)
     Q_PROPERTY(QObject *tools READ tools CONSTANT)
@@ -114,6 +118,8 @@ public:
     QString hardwareText() const;
 
     QObject *layers() const;
+    QObject *helpers() const;
+    QObject *palettes() const;
     QObject *presets() const;
     QObject *tags() const;
     QObject *tools() const;
@@ -183,6 +189,8 @@ private:
     StudioFeatureModel *m_features;
     StudioAnimation *m_animation;
     StudioBrushEditor *m_brushEditor;
+    StudioHelpers *m_helpers;
+    StudioPalettes *m_palettes;
 
     QString m_panel;
     bool m_focusMode {false};

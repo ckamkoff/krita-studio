@@ -16,6 +16,19 @@
       <statusTip></statusTip>
     </Action>
 
+    <Action name="studio_quick_export">
+      <icon></icon>
+      <text>Export as PNG to Krita Studio</text>
+      <whatsThis></whatsThis>
+      <toolTip>Put a PNG into the folder Krita Studio, exports</toolTip>
+      <iconText></iconText>
+      <activationFlags>1</activationFlags>
+      <activationConditions>0</activationConditions>
+      <shortcut></shortcut>
+      <isCheckable>false</isCheckable>
+      <statusTip></statusTip>
+    </Action>
+
     <Action name="studio_save_stage">
       <icon></icon>
       <text>Save a Stage for the Learning App</text>

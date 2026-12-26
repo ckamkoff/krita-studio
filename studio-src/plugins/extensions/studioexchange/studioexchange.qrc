@@ -2,5 +2,6 @@
 <RCC version="1.0">
 <qresource prefix="/studioexchange">
     <file>qml/ExchangePanel.qml</file>
+    <file>qml/FoldersPanel.qml</file>
 </qresource>
 </RCC>

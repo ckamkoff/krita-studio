@@ -17,6 +17,19 @@ Item {
             id: content
             width: parent.width
             spacing: 6
+            Text { text: "Helpers"; color: Theme.soft; font.pixelSize: Theme.small; leftPadding: 4 }
+            Row {
+                Repeater {
+                    model: ["studio:guides", "studio:references", "studio:filters", "studio:animation", "studio:tooloptions"]
+                    IconButton {
+                        width: content.width / 6; height: 76
+                        actionId: modelData
+                        label: text
+                        // These open in place of this panel, or beside the canvas
+                        onClicked: studio.closePanel()
+                    }
+                }
+            }
             Repeater {
                 id: sections
                 model: {

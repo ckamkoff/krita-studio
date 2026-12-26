@@ -12,6 +12,8 @@ set(kritastudiotouch_SOURCES
     StudioInputMode.cpp
     StudioDialogStyler.cpp
     StudioAnimation.cpp
+    StudioHelpers.cpp
+    StudioPalettes.cpp
 )
 
 qt_add_resources(kritastudiotouch_SOURCES studiotouch.qrc)
