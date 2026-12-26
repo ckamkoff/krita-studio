@@ -7,6 +7,7 @@
 #include "StudioBrushEditor.h"
 #include "StudioImageProvider.h"
 
+#include <QApplication>
 #include <QEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -19,6 +20,7 @@
 
 #include <functional>
 
+#include <KisLongPressEventFilter.h>
 #include <KisMainWindow.h>
 #include <KisSurfaceColorSpaceWrapper.h>
 #include <KisViewManager.h>
@@ -36,18 +38,38 @@ namespace {
 const int MARGIN = 12;
 const int GAP = 10;
 const int PAD_HEIGHT = 230;
+const int DRAG_DISTANCE = 10;
 
 /**
  * QQuickWidget passes the focus on by sending itself a Tab key, also when it
  * is hidden with the focus inside. Tab is Krita's shortcut for canvas-only, so
  * closing a panel would bring up the desktop interface.
+ *
+ * Two of Krita's touch settings do not suit the panels:
+ * - KisLongPressEventFilter holds back every press until it knows whether it
+ *   becomes a right click. A slow drag then never reaches the panel, and
+ *   neither does "press and hold", which the panels handle themselves.
+ * - Krita asks for 25 points of movement before a drag begins. In a list that
+ *   feels like it is stuck, so while a panel handles a move it is less.
  */
 class PanelWidget : public QQuickWidget
 {
 public:
-    using QQuickWidget::QQuickWidget;
+    PanelWidget(QQmlEngine *engine, QWidget *parent)
+        : QQuickWidget(engine, parent)
+    {
+        setProperty(KisLongPressEventFilter::ENABLED_PROPERTY, false);
+    }
 
 protected:
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        const int before = QApplication::startDragDistance();
+        QApplication::setStartDragDistance(qMin(before, DRAG_DISTANCE));
+        QQuickWidget::mouseMoveEvent(event);
+        QApplication::setStartDragDistance(before);
+    }
+
     bool focusNextPrevChild(bool) override { return false; }
 };
 
