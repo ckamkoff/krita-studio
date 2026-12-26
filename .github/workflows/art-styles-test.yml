@@ -15,7 +15,7 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "51862545074"   # the "Android arm64" run whose APK to test
+  RUN_ID: "51869843983"   # the "Android arm64" run whose APK to test
   ANDROID_SERIAL: localhost:5555
 
 jobs:
@@ -103,9 +103,10 @@ jobs:
           brush top 915 1138 400 11-hatch; stroke 2240             # Engraver
           shot 12-strokes
           tap 1672 80 6
-          swipe 1780 900 1180 900; swipe 1780 900 1180 900; swipe 1780 900 1180 900
-          tap 1590 1100 6; shot 13-paper                           # one of the new papers
-          tap 1418 1360 6; shot 14-colored                         # "Color the background like this paper"
+          adb shell input swipe 1150 1500 1150 1212 1500; sleep 2  # past "Folder and export"
+          swipe 1780 1000 1180 1000; swipe 1780 1000 1180 1000; swipe 1780 1000 1180 1000
+          tap 1590 1162 6; shot 13-paper                           # one of the new papers
+          tap 1420 1480 6; shot 14-colored                         # "Color the background like this paper"
           tap 1672 80 3; shot 15-strokes-on-paper
 
       - name: Result

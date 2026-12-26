@@ -15,7 +15,7 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "51858646152"   # the "Android arm64" run whose APK to test
+  RUN_ID: "51869843983"   # the "Android arm64" run whose APK to test
   ANDROID_SERIAL: localhost:5555
 
 jobs:
@@ -80,24 +80,27 @@ jobs:
           stroke() { adb shell input stylus swipe 500 "$1" 1200 "$(($1 + 60))" 900; sleep 2; }
           tap() { adb shell input tap "$1" "$2"; sleep "${3:-3}"; }
           adb shell input stylus tap 700 700; sleep 1
-          brush() {                         # group row, brush column and row, picture
-            tap 1384 80 5; tap 872 "$1" 4; shot "$4"
+          swipe() { adb shell input swipe "$1" "$2" "$3" "$4" 400; sleep 2; }
+          top() { swipe 872 500 872 1300; swipe 872 500 872 1300; }     # ends of the list of groups
+          end() { swipe 872 1300 872 400; swipe 872 1300 872 400; }
+          brush() {                         # end of the list, group row, brush column and row, picture
+            tap 1384 80 5; "$1"; shift; tap 872 "$1" 4; shot "$4"
             tap "$2" "$3"; tap 1384 80
           }
-          brush 1084 1138 400 05-paint-markers; stroke 900     # Broad paint marker
-          brush 1084 1327 641 06-paint-markers; stroke 1050    # Medium paint marker
-          brush 1252 1327 641 07-pencils; stroke 1200          # Shading pencil
-          brush 496 1138 400 08-crayons; stroke 1350
-          brush 1336 1138 400 09-pens; stroke 1500
+          brush end 411 1138 400 05-paint-markers; stroke 900     # Broad paint marker
+          brush end 411 1327 641 06-paint-markers; stroke 1050    # Medium paint marker
+          brush end 580 1327 641 07-pencils; stroke 1200          # Shading pencil
+          brush top 496 1138 400 08-crayons; stroke 1350
+          brush end 664 1138 400 09-pens; stroke 1500
           tap 1672 80 6; adb shell input swipe 1150 1500 1150 1212 1500; sleep 2
           tap 1339 1220; tap 1672 80                           # "Cartridge sketch" paper
-          brush 1084 1327 641 10-paint-markers; stroke 1700
-          brush 1252 1327 641 11-pencils; stroke 1850
-          brush 916 1138 400 12-ink-markers; stroke 2000
-          brush 1084 1705 400 12b-paint-markers; stroke 2150   # Dry paint marker
-          brush 1084 1516 641 12c-paint-markers; stroke 2300   # Wet paint marker
-          brush 1168 1138 400 12d-helpers; stroke 1390         # Blending stump, along the charcoal
-          brush 1168 1327 400 12e-helpers; stroke 1712         # Eraser, over the lower half of the paint marker
+          brush end 411 1327 641 10-paint-markers; stroke 1700
+          brush end 580 1327 641 11-pencils; stroke 1850
+          brush top 1084 1138 400 12-ink-markers; stroke 2000
+          brush end 411 1705 400 12b-paint-markers; stroke 2150   # Dry paint marker
+          brush end 411 1516 641 12c-paint-markers; stroke 2300   # Wet paint marker
+          brush end 497 1138 400 12d-helpers; stroke 1390         # Blending stump, along the charcoal
+          brush end 497 1327 400 12e-helpers; stroke 1712         # Eraser, over the lower half of the paint marker
           shot 13-strokes
 
           # The app replaces an older copy of our bundle when it starts
@@ -119,7 +122,7 @@ jobs:
           grep -q "$(md5sum < shipped.bundle | cut -c1-32)" now.txt
           adb shell input keycombination 113 42; sleep 8
           tap 1382 1982 15
-          brush 1084 1327 641 15-paint-markers-again; stroke 1000
+          brush end 411 1327 641 15-paint-markers-again; stroke 1000
           shot 16-stroke-again
 
       - name: Result
