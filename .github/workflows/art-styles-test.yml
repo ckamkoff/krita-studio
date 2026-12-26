@@ -15,7 +15,7 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "51869843983"   # the "Android arm64" run whose APK to test
+  RUN_ID: "51883154740"   # the "Android arm64" run whose APK to test
   ANDROID_SERIAL: localhost:5555
 
 jobs:
@@ -77,6 +77,8 @@ jobs:
           sleep 10; shot 03-new-image
           adb shell input tap 1382 1982     # "Create"
           sleep 20; shot 04-canvas
+          # a drag that rests before it lets go, so the list does not roll on; the first 40 pixels do not count
+          pan() { adb shell "input motionevent DOWN $1 $2; for y in \$(seq $2 $(($3 > $2 ? 10 : -10)) $3); do input motionevent MOVE $1 \$y; done; sleep 0.5; input motionevent UP $1 $3"; sleep 2; }
           stroke() { adb shell input stylus swipe 250 "$1" 850 "$(($1 + 40))" 900; sleep 2; }
           tap() { adb shell input tap "$1" "$2"; sleep "${3:-3}"; }
           swipe() { adb shell input swipe "$1" "$2" "$3" "$4" 400; sleep 2; }
@@ -103,7 +105,7 @@ jobs:
           brush top 915 1138 400 11-hatch; stroke 2240             # Engraver
           shot 12-strokes
           tap 1672 80 6
-          adb shell input swipe 1150 1500 1150 1212 1500; sleep 2  # past "Folder and export"
+          pan 1150 1500 1260; sleep 2  # past "Folder and export"
           swipe 1780 1000 1180 1000; swipe 1780 1000 1180 1000; swipe 1780 1000 1180 1000
           tap 1590 1162 6; shot 13-paper                           # one of the new papers
           tap 1420 1480 6; shot 14-colored                         # "Color the background like this paper"

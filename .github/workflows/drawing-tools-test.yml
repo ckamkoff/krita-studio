@@ -15,7 +15,7 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "51869843983"   # the "Android arm64" run whose APK to test
+  RUN_ID: "51883154740"   # the "Android arm64" run whose APK to test
   ANDROID_SERIAL: localhost:5555
 
 jobs:
@@ -77,6 +77,8 @@ jobs:
           sleep 10; shot 03-new-image
           adb shell input tap 1382 1982     # "Create"
           sleep 20; shot 04-canvas
+          # a drag that rests before it lets go, so the list does not roll on; the first 40 pixels do not count
+          pan() { adb shell "input motionevent DOWN $1 $2; for y in \$(seq $2 $(($3 > $2 ? 10 : -10)) $3); do input motionevent MOVE $1 \$y; done; sleep 0.5; input motionevent UP $1 $3"; sleep 2; }
           stroke() { adb shell input stylus swipe 500 "$1" 1200 "$(($1 + 60))" 900; sleep 2; }
           tap() { adb shell input tap "$1" "$2"; sleep "${3:-3}"; }
           adb shell input stylus tap 700 700; sleep 1
@@ -92,7 +94,7 @@ jobs:
           brush end 580 1327 641 07-pencils; stroke 1200          # Shading pencil
           brush top 496 1138 400 08-crayons; stroke 1350
           brush end 664 1138 400 09-pens; stroke 1500
-          tap 1672 80 6; adb shell input swipe 1150 1500 1150 1212 1500; sleep 2
+          tap 1672 80 6; pan 1150 1500 1260; sleep 2
           tap 1339 1220; tap 1672 80                           # "Cartridge sketch" paper
           brush end 411 1327 641 10-paint-markers; stroke 1700
           brush end 580 1327 641 11-pencils; stroke 1850
