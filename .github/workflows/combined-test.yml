@@ -15,7 +15,7 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "51883154740"   # the "Android arm64" run whose APK to test
+  RUN_ID: "51886725213"   # the "Android arm64" run whose APK to test
   ANDROID_SERIAL: localhost:5555
 
 jobs:
@@ -114,7 +114,7 @@ jobs:
           sleep 3; adb shell input tap 1339 1220         # "Cartridge sketch"
           sleep 4; shot 07c-studio-panel-paper
           pan 1150 1500 1310 # past "Color the background like this paper"
-          sleep 2; adb shell input swipe 1366 1501 1700 1501 800  # "Grain size"
+          sleep 2; adb shell input swipe 1366 1590 1700 1590 800  # "Grain size"
           sleep 3; shot 07d-studio-panel-grain-size
           pan 1150 1310 1500; sleep 2
           adb shell input tap 1226 1397                  # "Import"
