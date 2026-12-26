@@ -1,0 +1,136 @@
+# Install the finished combined APK on Android running in a container, start it,
+# paint with the art style tools and color the background like a paper. GitHub's arm64 runners have no tablet
+# hardware: this finds crashes and missing pieces, not speed or pen feel.
+#
+# Runs when this file changes (set RUN_ID to the build to test).
+name: Art styles test
+
+on:
+  push:
+    branches: [m9-art-styles, integration]
+    paths: [.github/workflows/art-styles-test.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  RUN_ID: "51862545074"   # the "Android arm64" run whose APK to test
+  ANDROID_SERIAL: localhost:5555
+
+jobs:
+  start:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q adb apksigner zipalign aapt default-jre-headless imagemagick
+          grep -m1 Features /proc/cpuinfo
+          sudo modprobe binder_linux
+          grep binder /proc/filesystems /proc/misc || true
+
+      - name: Get and sign the APK with a throwaway key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -D dl
+          apk="$(find dl -name '*.apk' | head -1)"
+          keytool -genkeypair -keystore t.ks -storepass android -alias t -keyalg RSA -dname CN=test -validity 30
+          zipalign -p 4 "$apk" a.apk
+          apksigner sign --ks t.ks --ks-pass pass:android a.apk
+          aapt dump badging a.apk | grep -E "^package|uses-permission|native-code|launchable"
+          aapt dump badging a.apk | grep -q MANAGE_EXTERNAL_STORAGE
+          unzip -l a.apk | grep -iE "kritastudio|paper|pykrita|libpython" | head -60
+
+      - name: Start Android
+        run: |
+          docker run -d --name android --privileged -p 5555:5555 redroid/redroid:14.0.0_64only-latest \
+            androidboot.redroid_width=1848 androidboot.redroid_height=2960 androidboot.redroid_dpi=320 androidboot.redroid_gpu_mode=guest androidboot.use_memfd=1
+          for i in $(seq 60); do
+            adb connect localhost:5555 >/dev/null || true
+            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            sleep 3
+          done
+          if ! adb shell getprop sys.boot_completed | grep 1; then
+            docker ps -a; docker logs android 2>&1 | tail -20
+            docker exec android logcat -d | grep -E " [EF] " | head -60
+            sudo dmesg | tail -30
+            exit 1
+          fi
+
+      - name: Install, start and paint
+        run: |
+          adb install -g a.apk
+          adb shell appops set krita.studio MANAGE_EXTERNAL_STORAGE allow || true
+          adb logcat -c
+          adb shell settings put secure immersive_mode_confirmations confirmed
+          activity="$(aapt dump badging a.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p")"
+          adb shell am start -W -n "krita.studio/$activity"
+          mkdir -p out
+          shot() { adb exec-out screencap -p > "out/$1.png"; adb shell pidof krita.studio; }
+          sleep 75; shot 01-started
+          adb shell input tap 924 1555      # "OK" in the interface scale dialog
+          sleep 5; shot 02-welcome
+          adb shell input keycombination 113 42   # Ctrl+N
+          sleep 10; shot 03-new-image
+          adb shell input tap 1382 1982     # "Create"
+          sleep 20; shot 04-canvas
+          stroke() { adb shell input stylus swipe 250 "$1" 850 "$(($1 + 40))" 900; sleep 2; }
+          tap() { adb shell input tap "$1" "$2"; sleep "${3:-3}"; }
+          swipe() { adb shell input swipe "$1" "$2" "$3" "$4" 400; sleep 2; }
+          top() { swipe 872 500 872 1300; swipe 872 500 872 1300; }     # ends of the list of groups
+          end() { swipe 872 1300 872 400; swipe 872 1300 872 400; }
+          brush() {                         # end of the list, group row, brush column and row, picture
+            tap 1384 80 5; "$1"; tap 872 "$2" 4; [ -z "${5:-}" ] || shot "$5"
+            tap "$3" "$4"; tap 1384 80
+          }
+          adb shell input stylus tap 200 600; sleep 1
+          tap 1780 80 5; tap 1575 782; tap 1640 330; shot 05-color; tap 1780 80
+          brush end 832 1138 400 06-printmaking; stroke 640        # Block ink
+          brush end 832 1327 641; stroke 640                       # Lino cutter, through it
+          brush end 832 1327 400; stroke 800                       # Dot screen
+          brush end 1252 1705 400 07-watercolor; stroke 960        # Round water brush
+          brush end 1252 1516 400; stroke 1100                     # Granulating
+          brush top 1167 1705 400 08-ink-wash; stroke 1240         # Sumi brush
+          brush top 1167 1327 400; stroke 1390                     # Half-loaded
+          brush end 1168 1327 400 09-thick-paint; stroke 1540      # Heavy oil
+          brush end 1168 1516 400; stroke 1690                     # Palette knife
+          brush top 663 1705 400 10-effects; stroke 1840           # Metal leaf
+          brush top 663 1327 641; stroke 1980                      # Neon tube
+          brush top 663 1138 641; stroke 2100                      # Mosaic
+          brush top 915 1138 400 11-hatch; stroke 2240             # Engraver
+          shot 12-strokes
+          tap 1672 80 6
+          swipe 1780 900 1180 900; swipe 1780 900 1180 900; swipe 1780 900 1180 900
+          tap 1590 1100 6; shot 13-paper                           # one of the new papers
+          tap 1418 1360 6; shot 14-colored                         # "Color the background like this paper"
+          tap 1672 80 3; shot 15-strokes-on-paper
+
+      - name: Result
+        if: always()
+        run: |
+          mkdir -p out
+          adb logcat -d > out/logcat.txt || true
+          adb logcat -b crash -d | tail -80 || true
+          echo "== Krita Studio"
+          grep -iE "krita\.studio|StudioBridge|StudioTuning|performance hints" out/logcat.txt | grep -v "ActivityTaskManager\|ClipboardService" | tail -60 || true
+          echo "== folder and settings"
+          adb shell 'ls -R "/sdcard/Krita Studio"' || true
+          # small copies of the pictures, readable from the log
+          for f in out/*.png; do
+            case "$f" in
+              *-strokes*) size=(-crop 1000x2000+100+500 +repage) ;;
+              *) size=(-resize 1100x1100) ;;
+            esac
+            echo "PICTURE $f"; convert "$f" "${size[@]}" -quality 60 jpg:- | base64 -w 0; echo
+          done
+          adb shell pidof krita.studio
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: art-styles-test
+          path: out
+          retention-days: 7
