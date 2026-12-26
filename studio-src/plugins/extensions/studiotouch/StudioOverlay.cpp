@@ -9,6 +9,7 @@
 
 #include <QApplication>
 #include <QEvent>
+#include <QLineF>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QQmlContext>
@@ -40,6 +41,8 @@ const int MARGIN = 12;
 const int GAP = 10;
 const int PAD_HEIGHT = 230;
 const int DRAG_DISTANCE = 10;
+const int SPEED_WINDOW = 100; // milliseconds; after such a rest a Flickable does not roll on
+const int ROLL_SPEED = 300; // points per second
 
 /**
  * QQuickWidget passes the focus on by sending itself a Tab key, also when it
@@ -55,7 +58,9 @@ const int DRAG_DISTANCE = 10;
  *
  * QQuickWidget also forgets when an event happened, and lists then use the time
  * of arrival. When a busy moment delivers several moves at once, a slow drag
- * looks fast and the list rolls on. So the time is put back.
+ * looks fast and the list rolls on. So the time is put back. On Android that
+ * is not enough: the last moves come together with the release, a millisecond
+ * apart. So the speed over the last moment decides whether a list may roll on.
  */
 class PanelWidget : public QQuickWidget
 {
@@ -88,12 +93,21 @@ protected:
     void mousePressEvent(QMouseEvent *event) override
     {
         m_time = event->timestamp();
+        m_track = {{m_time, event->localPos()}};
         QQuickWidget::mousePressEvent(event);
     }
 
     void mouseReleaseEvent(QMouseEvent *event) override
     {
         m_time = event->timestamp();
+        if (!m_track.isEmpty() && m_time > 0) {
+            const qreal way = QLineF(m_track.first().second, event->localPos()).length();
+            const qreal seconds = qMax(1.0, qreal(m_time) - m_track.first().first) / 1000;
+            if (way / seconds < ROLL_SPEED) {
+                m_time = qMax(m_time, m_track.last().first + SPEED_WINDOW);
+            }
+        }
+        m_track.clear();
         QQuickWidget::mouseReleaseEvent(event);
     }
 
@@ -106,6 +120,8 @@ protected:
     void mouseMoveEvent(QMouseEvent *event) override
     {
         m_time = event->timestamp();
+        m_track.append({m_time, event->localPos()});
+        while (m_track.size() > 2 && m_track[1].first + SPEED_WINDOW <= m_time) m_track.removeFirst();
         const int before = QApplication::startDragDistance();
         QApplication::setStartDragDistance(qMin(before, DRAG_DISTANCE));
         QQuickWidget::mouseMoveEvent(event);
@@ -116,6 +132,7 @@ protected:
 
 private:
     ulong m_time = 0;
+    QVector<QPair<ulong, QPointF>> m_track; // the last moment of a drag
 };
 
 /**
