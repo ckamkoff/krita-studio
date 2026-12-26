@@ -95,9 +95,9 @@ jobs:
           PY
           }
           sudo apt-get install -y -q python3-numpy >/dev/null
-          tap 1672 80 5
-          for t in "288 1500" "230 1500" "208 1500" "208 400" "208 200" "400 1500" "288 1500" "230 1500" "208 3000" "288 1500" "100 400" "60 200"; do
-            set -- $t; fresh; adb shell input swipe 1150 1500 1150 $((1500 - $1)) $2; sleep 2; far "swipe-$1px-$2ms"
+          tap 1672 80 5; n=0
+          for t in "288 1500" "230 1500" "208 1500" "288 1500" "230 1500" "208 1500" "288 1500" "230 1500" "208 1500" "288 1500" "230 1500" "208 1500"; do
+            set -- $t; fresh; adb shell input swipe 1150 1500 1150 $((1500 - $1)) $2; sleep 2; n=$((n+1)); far "swipe-$1px-$2ms" | tee moved.txt; if [ "$(cut -d" " -f3 moved.txt)" -gt $1 ]; then cp base.png "out/odd-$n-a-studio-panel.png"; cp now.png "out/odd-$n-b-studio-panel.png"; fi
           done
           fresh; pan 1150 1500 1260; far pan-240; pan 1150 1500 1310; far pan-190-more
           fresh; adb shell input motionevent DOWN 1150 1500
