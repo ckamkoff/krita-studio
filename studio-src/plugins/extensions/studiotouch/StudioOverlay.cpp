@@ -16,6 +16,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWidget>
+#include <QQuickWindow>
 #include <QSurfaceFormat>
 
 #include <functional>
@@ -51,6 +52,10 @@ const int DRAG_DISTANCE = 10;
  *   neither does "press and hold", which the panels handle themselves.
  * - Krita asks for 25 points of movement before a drag begins. In a list that
  *   feels like it is stuck, so while a panel handles a move it is less.
+ *
+ * QQuickWidget also forgets when an event happened, and lists then use the time
+ * of arrival. When a busy moment delivers several moves at once, a slow drag
+ * looks fast and the list rolls on. So the time is put back.
  */
 class PanelWidget : public QQuickWidget
 {
@@ -59,11 +64,48 @@ public:
         : QQuickWidget(engine, parent)
     {
         setProperty(KisLongPressEventFilter::ENABLED_PROPERTY, false);
+        quickWindow()->installEventFilter(this);
+    }
+
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        switch (event->type()) {
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseMove:
+        case QEvent::MouseButtonRelease:
+            if (watched == quickWindow()) {
+                QMouseEvent *mouse = static_cast<QMouseEvent *>(event);
+                if (mouse->timestamp() == 0) mouse->setTimestamp(m_time);
+            }
+            break;
+        default:
+            break;
+        }
+        return QQuickWidget::eventFilter(watched, event);
     }
 
 protected:
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        m_time = event->timestamp();
+        QQuickWidget::mousePressEvent(event);
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        m_time = event->timestamp();
+        QQuickWidget::mouseReleaseEvent(event);
+    }
+
+    void mouseDoubleClickEvent(QMouseEvent *event) override
+    {
+        m_time = event->timestamp();
+        QQuickWidget::mouseDoubleClickEvent(event);
+    }
+
     void mouseMoveEvent(QMouseEvent *event) override
     {
+        m_time = event->timestamp();
         const int before = QApplication::startDragDistance();
         QApplication::setStartDragDistance(qMin(before, DRAG_DISTANCE));
         QQuickWidget::mouseMoveEvent(event);
@@ -71,6 +113,9 @@ protected:
     }
 
     bool focusNextPrevChild(bool) override { return false; }
+
+private:
+    ulong m_time = 0;
 };
 
 /**
