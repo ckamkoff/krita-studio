@@ -1,0 +1,121 @@
+# Install the finished combined APK on Android running in a container, start it,
+# paint with the art style tools and color the background like a paper. GitHub's arm64 runners have no tablet
+# hardware: this finds crashes and missing pieces, not speed or pen feel.
+#
+# Runs when this file changes (set RUN_ID to the build to test).
+name: Scroll diagnosis
+
+on:
+  push:
+    branches: [scroll-diag]
+    paths: [.github/workflows/scroll-diag.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  RUN_ID: "51869843983"   # the "Android arm64" run whose APK to test
+  ANDROID_SERIAL: localhost:5555
+
+jobs:
+  start:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q adb apksigner zipalign aapt default-jre-headless imagemagick
+          grep -m1 Features /proc/cpuinfo
+          sudo modprobe binder_linux
+          grep binder /proc/filesystems /proc/misc || true
+
+      - name: Get and sign the APK with a throwaway key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -D dl
+          apk="$(find dl -name '*.apk' | head -1)"
+          keytool -genkeypair -keystore t.ks -storepass android -alias t -keyalg RSA -dname CN=test -validity 30
+          zipalign -p 4 "$apk" a.apk
+          apksigner sign --ks t.ks --ks-pass pass:android a.apk
+          aapt dump badging a.apk | grep -E "^package|uses-permission|native-code|launchable"
+          aapt dump badging a.apk | grep -q MANAGE_EXTERNAL_STORAGE
+          unzip -l a.apk | grep -iE "kritastudio|paper|pykrita|libpython" | head -60
+
+      - name: Start Android
+        run: |
+          docker run -d --name android --privileged -p 5555:5555 redroid/redroid:14.0.0_64only-latest \
+            androidboot.redroid_width=1848 androidboot.redroid_height=2960 androidboot.redroid_dpi=320 androidboot.redroid_gpu_mode=guest androidboot.use_memfd=1
+          for i in $(seq 60); do
+            adb connect localhost:5555 >/dev/null || true
+            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            sleep 3
+          done
+          if ! adb shell getprop sys.boot_completed | grep 1; then
+            docker ps -a; docker logs android 2>&1 | tail -20
+            docker exec android logcat -d | grep -E " [EF] " | head -60
+            sudo dmesg | tail -30
+            exit 1
+          fi
+
+      - name: Install, start and paint
+        run: |
+          adb install -g a.apk
+          adb shell appops set krita.studio MANAGE_EXTERNAL_STORAGE allow || true
+          adb logcat -c
+          adb shell settings put secure immersive_mode_confirmations confirmed
+          activity="$(aapt dump badging a.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p")"
+          adb shell am start -W -n "krita.studio/$activity"
+          mkdir -p out
+          shot() { adb exec-out screencap -p > "out/$1.png"; adb shell pidof krita.studio; }
+          sleep 75; shot 01-started
+          adb shell input tap 924 1555      # "OK" in the interface scale dialog
+          sleep 5; shot 02-welcome
+          adb shell input keycombination 113 42   # Ctrl+N
+          sleep 10; shot 03-new-image
+          adb shell input tap 1382 1982     # "Create"
+          sleep 20; shot 04-canvas
+          tap() { adb shell input tap "$1" "$2"; sleep "${3:-3}"; }
+          pan() { adb shell input swipe 1150 "$1" 1150 "$2" "$3"; sleep 2; }
+          again() {                       # panel fresh, paper section in view, paper chosen
+            tap 1672 80; tap 1672 80 4; pan 1500 1212 1500
+          }
+          tap 1672 80 5; pan 1500 1212 1500; shot 05-section
+          tap 1339 1162 5; shot 06-chosen
+          pan 1480 1272 1500; shot 07-a-from-color-button-slow
+          again; shot 08-again
+          pan 1480 1272 400; shot 09-b-from-color-button-fast
+          again; pan 1376 1168 1500; shot 10-c-from-import-slow
+          again; pan 1480 980 1500; shot 11-d-from-color-button-far
+          again; pan 1600 1392 1500; shot 12-e-from-toggle
+          again; pan 1162 954 1500; shot 13-f-from-paper
+          again; tap 1339 1162 5; pan 1480 1272 1500; shot 14-g-after-choosing-again
+
+      - name: Result
+        if: always()
+        run: |
+          mkdir -p out
+          adb logcat -d > out/logcat.txt || true
+          adb logcat -b crash -d | tail -80 || true
+          echo "== Krita Studio"
+          grep -iE "krita\.studio|StudioBridge|StudioTuning|performance hints" out/logcat.txt | grep -v "ActivityTaskManager\|ClipboardService" | tail -60 || true
+          echo "== folder and settings"
+          adb shell 'ls -R "/sdcard/Krita Studio"' || true
+          # small copies of the pictures, readable from the log
+          for f in out/*.png; do
+            case "$f" in
+              *-strokes*) size=(-crop 1000x2000+100+500 +repage) ;;
+              *) size=(-resize 700x700) ;;
+            esac
+            echo "PICTURE $f"; convert "$f" "${size[@]}" -quality 60 jpg:- | base64 -w 0; echo
+          done
+          adb shell pidof krita.studio
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: scroll-diag
+          path: out
+          retention-days: 7
